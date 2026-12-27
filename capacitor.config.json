@@ -1,0 +1,12 @@
+{
+  "appId": "com.netpulse.hotspot",
+  "appName": "NetPulse Hotspot",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

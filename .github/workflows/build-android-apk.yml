@@ -1,0 +1,93 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build NetPulse Hotspot APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install web dependencies
+        run: npm install
+
+      - name: Build web app (Vite)
+        run: npm run build
+
+      - name: Backup native Android custom sources
+        run: |
+          mkdir -p /tmp/netpulse-overlay
+          if [ -d android/app/src/main/java ]; then
+            cp -r android/app/src/main/java /tmp/netpulse-overlay/
+          fi
+          if [ -d android/app/src/main/res/xml ]; then
+            mkdir -p /tmp/netpulse-overlay/res
+            cp -r android/app/src/main/res/xml /tmp/netpulse-overlay/res/
+          fi
+          if [ -f android/app/src/main/res/values/strings_netpulse.xml ]; then
+            mkdir -p /tmp/netpulse-overlay/res/values
+            cp android/app/src/main/res/values/strings_netpulse.xml /tmp/netpulse-overlay/res/values/
+          fi
+          rm -rf android
+
+      - name: Install Capacitor CLI & Android platform
+        run: npm install --no-save @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
+
+      - name: Generate Android project (Capacitor)
+        run: npx cap add android
+
+      - name: Restore native Java & XML resources
+        run: |
+          if [ -d /tmp/netpulse-overlay/java ]; then
+            cp -r /tmp/netpulse-overlay/java/* android/app/src/main/java/
+          fi
+          if [ -d /tmp/netpulse-overlay/res/xml ]; then
+            mkdir -p android/app/src/main/res/xml
+            cp -r /tmp/netpulse-overlay/res/xml/* android/app/src/main/res/xml/
+          fi
+          if [ -f /tmp/netpulse-overlay/res/values/strings_netpulse.xml ]; then
+            mkdir -p android/app/src/main/res/values
+            cp /tmp/netpulse-overlay/res/values/strings_netpulse.xml android/app/src/main/res/values/
+          fi
+
+      - name: Merge NetPulse services into AndroidManifest.xml
+        run: node scripts/merge-android-manifest.mjs
+
+      - name: Sync web build into Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulse-Hotspot-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

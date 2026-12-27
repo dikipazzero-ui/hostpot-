@@ -1,0 +1,6 @@
+{
+  "name": "TautanNet",
+  "description": "Pantau perangkat yang tertaut ke hotspot WiFi Android, lengkap dengan keterangan waktu, durasi koneksi, dan detail aplikasi yang dibuka.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

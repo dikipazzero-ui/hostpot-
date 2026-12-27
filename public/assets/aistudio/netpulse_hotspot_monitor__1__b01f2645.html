@@ -1,0 +1,1778 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NetPulse — Monitor Hotspot & Keamanan Passcode</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        cyber: {
+                            bg: '#070b14',
+                            card: '#0f1623',
+                            cardHover: '#162032',
+                            border: '#1e293b',
+                            cyan: '#06b6d4',
+                            emerald: '#10b981',
+                            amber: '#f59e0b',
+                            rose: '#f43f5e',
+                            purple: '#8b5cf6'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Kustomisasi Scrollbar */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: #070b14; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #334155; }
+        
+        /* Animasi Pulse Live */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.85; }
+            100% { transform: scale(2.3); opacity: 0; }
+        }
+        .live-dot::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 9999px;
+            background-color: inherit;
+            animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+
+        /* Animasi Shake saat PIN salah */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .animate-shake {
+            animation: shake 0.35s ease-in-out;
+        }
+
+        /* Efek Glow */
+        .glow-cyan { box-shadow: 0 0 24px rgba(6, 182, 212, 0.12); }
+        .glow-emerald { box-shadow: 0 0 24px rgba(16, 185, 129, 0.12); }
+        
+        /* Mencegah highlight tap biru di Android WebView */
+        * { -webkit-tap-highlight-color: transparent; }
+    </style>
+</head>
+<body class="bg-cyber-bg text-slate-200 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden">
+
+    <!-- ======================================================================= -->
+    <!-- 0. LAYAR KUNCI PASSCODE (PIN SECURITY LOCK SCREEN)                      -->
+    <!-- ======================================================================= -->
+    <div id="lock-screen" class="fixed inset-0 z-50 bg-[#050811]/98 backdrop-blur-xl flex flex-col items-center justify-center p-5 transition-opacity duration-300">
+        <div class="max-w-sm w-full flex flex-col items-center text-center">
+            <!-- Ikon Perisai Kunci -->
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 flex items-center justify-center mb-4 shadow-lg shadow-cyan-500/10">
+                <svg class="w-8 h-8 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                </svg>
+            </div>
+
+            <h1 class="text-xl font-bold text-white tracking-tight">NetPulse Hotspot Terkunci</h1>
+            <p id="lock-subtitle" class="text-xs text-slate-400 mt-1">Masukkan 6-digit Passcode untuk memantau jaringan</p>
+
+            <!-- Indikator 6 Titik PIN -->
+            <div id="pin-dots-container" class="flex items-center justify-center gap-3.5 my-6">
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+                <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-600 transition-all duration-150"></span>
+            </div>
+
+            <!-- Pesan Error / Cooldown Anti-Brute Force -->
+            <div id="lock-error-msg" class="min-h-[20px] text-xs font-medium text-rose-400 mb-3"></div>
+
+            <!-- Numpad 6-Digit Responsif -->
+            <div id="numpad-grid" class="grid grid-cols-3 gap-3.5 w-full max-w-[270px]">
+                <button type="button" onclick="pressPinDigit('1')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">1</button>
+                <button type="button" onclick="pressPinDigit('2')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">2</button>
+                <button type="button" onclick="pressPinDigit('3')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">3</button>
+                <button type="button" onclick="pressPinDigit('4')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">4</button>
+                <button type="button" onclick="pressPinDigit('5')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">5</button>
+                <button type="button" onclick="pressPinDigit('6')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">6</button>
+                <button type="button" onclick="pressPinDigit('7')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">7</button>
+                <button type="button" onclick="pressPinDigit('8')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">8</button>
+                <button type="button" onclick="pressPinDigit('9')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">9</button>
+                <button type="button" onclick="clearPinInput()" class="h-14 rounded-2xl bg-slate-900/50 hover:bg-slate-800 active:scale-95 border border-slate-800/70 text-xs font-semibold text-slate-400 transition cursor-pointer">RESET</button>
+                <button type="button" onclick="pressPinDigit('0')" class="num-btn h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer">0</button>
+                <button type="button" onclick="deletePinDigit()" class="h-14 rounded-2xl bg-slate-900/50 hover:bg-slate-800 active:scale-95 border border-slate-800/70 flex items-center justify-center text-slate-300 transition cursor-pointer" aria-label="Hapus">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Petunjuk PIN Default & Info Auto-Lock -->
+            <div class="mt-6 pt-4 border-t border-slate-800/80 w-full text-[11px] text-slate-500 space-y-1">
+                <p>Passcode Default: <span class="font-mono text-cyan-400 font-semibold">123456</span> (dapat diubah di menu Pengaturan)</p>
+                <p class="flex items-center justify-center gap-1.5 text-emerald-400/80">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>Auto-Lock Aktif (Terkunci otomatis saat keluar aplikasi)</span>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container (Pengganti alert()) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- ======================================================================= -->
+    <!-- 1. HEADER / NAVBAR                                                      -->
+    <!-- ======================================================================= -->
+    <header class="sticky top-0 z-30 bg-cyber-bg/90 backdrop-blur-md border-b border-cyber-border">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <!-- Logo & Status Hotspot + Anti Force-Stop -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+                            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.14 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">NetPulse <span class="text-cyan-400">Hotspot</span></h1>
+                                <span id="status-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                    <span class="relative w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+                                    <span id="status-text">LIVE</span>
+                                </span>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-purple-500/10 text-purple-300 border border-purple-500/25" title="Status Proteksi Android Service & Device Admin">
+                                    <svg class="w-3 h-3 text-purple-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                                    </svg>
+                                    <span>Guard Ready</span>
+                                </span>
+                            </div>
+                            <p class="text-[11px] sm:text-xs text-slate-400 font-mono mt-0.5">SSID: <span class="text-slate-300">AndroidAP_5G</span> • Gateway: <span class="text-slate-300">192.168.43.1</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kontrol Aksi Cepat -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Tombol Kunci Instan -->
+                    <button onclick="lockApplication(true)" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                        </svg>
+                        <span>Kunci</span>
+                    </button>
+
+                    <!-- Pengaturan PIN -->
+                    <button onclick="openPinSettingsModal()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+                        </svg>
+                        <span>Ubah PIN</span>
+                    </button>
+
+                    <!-- Pause / Play Live -->
+                    <button id="btn-toggle-sim" onclick="toggleSimulation()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition cursor-pointer">
+                        <span id="text-toggle-sim">Pause</span>
+                    </button>
+
+                    <!-- Tambah Perangkat Simulasi -->
+                    <button onclick="openAddDeviceModal()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition cursor-pointer">
+                        <span>+ Perangkat</span>
+                    </button>
+
+                    <!-- Panduan Build APK & Anti Force-Stop -->
+                    <button onclick="openApkGuideModal()" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-600/30 to-cyan-600/30 text-cyan-200 border border-cyan-500/40 hover:border-cyan-400 transition cursor-pointer">
+                        <svg class="w-4 h-4 text-emerald-400" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396"/>
+                        </svg>
+                        <span>Build APK & Anti Force-Stop</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ======================================================================= -->
+    <!-- 2. MAIN DASHBOARD CONTAINER                                             -->
+    <!-- ======================================================================= -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- KARTU RINGKASAN METRIK (4 CARDS) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <!-- Total Perangkat Aktif -->
+            <div class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs sm:text-sm font-medium text-slate-400">Perangkat Tertaut</p>
+                        <div class="flex items-baseline gap-2 mt-1.5">
+                            <h2 id="metric-devices" class="text-2xl sm:text-3xl font-bold font-mono text-white">5</h2>
+                            <span id="metric-blocked" class="text-xs text-rose-400 font-medium hidden">(0 diblokir)</span>
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                </div>
+                <p class="text-[11px] sm:text-xs text-slate-500 mt-3 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>DHCP Lease Aktif (2.4G / 5G)</span>
+                </p>
+            </div>
+
+            <!-- Kecepatan Download Saat Ini -->
+            <div class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden glow-cyan">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs sm:text-sm font-medium text-slate-400">Download Saat Ini</p>
+                        <div class="flex items-baseline gap-1.5 mt-1.5">
+                            <h2 id="metric-download" class="text-2xl sm:text-3xl font-bold font-mono text-cyan-400">24.8</h2>
+                            <span class="text-xs sm:text-sm font-mono text-slate-400">Mbps</span>
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-center justify-between text-[11px] sm:text-xs">
+                    <span class="text-slate-500">Puncak: <span id="metric-peak-down" class="text-slate-300 font-mono">42.5 Mbps</span></span>
+                    <span class="text-cyan-400/80 font-mono" id="metric-down-kbps">3.10 MB/s</span>
+                </div>
+            </div>
+
+            <!-- Kecepatan Upload Saat Ini -->
+            <div class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden glow-emerald">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs sm:text-sm font-medium text-slate-400">Upload Saat Ini</p>
+                        <div class="flex items-baseline gap-1.5 mt-1.5">
+                            <h2 id="metric-upload" class="text-2xl sm:text-3xl font-bold font-mono text-emerald-400">6.4</h2>
+                            <span class="text-xs sm:text-sm font-mono text-slate-400">Mbps</span>
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-center justify-between text-[11px] sm:text-xs">
+                    <span class="text-slate-500">Puncak: <span id="metric-peak-up" class="text-slate-300 font-mono">14.2 Mbps</span></span>
+                    <span class="text-emerald-400/80 font-mono" id="metric-up-kbps">800 KB/s</span>
+                </div>
+            </div>
+
+            <!-- Total Pemakaian Kuota Hari Ini -->
+            <div class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs sm:text-sm font-medium text-slate-400">Total Kuota Hari Ini</p>
+                        <div class="flex items-baseline gap-1.5 mt-1.5">
+                            <h2 id="metric-quota" class="text-2xl sm:text-3xl font-bold font-mono text-amber-400">3.42</h2>
+                            <span id="metric-quota-unit" class="text-xs sm:text-sm font-mono text-slate-400">GB</span>
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-center justify-between text-[11px] sm:text-xs text-slate-400 font-mono">
+                    <span>↓ <span id="metric-total-down" class="text-slate-200">2.98 GB</span></span>
+                    <span>↑ <span id="metric-total-up" class="text-slate-200">450 MB</span></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- GRAFIK ARUS DATA INTERNET REAL-TIME (HTML5 CANVAS MURNI) -->
+        <section class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+                        </svg>
+                        <span>Monitor Arus Data Internet (Real-Time Traffic)</span>
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Grafik paket jaringan hotspot diperbarui otomatis setiap 2 detik (Download vs Upload dalam Mbps)</p>
+                </div>
+                <div class="flex items-center gap-4 text-xs font-medium">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-sm bg-cyan-400 inline-block"></span>
+                        <span class="text-slate-300">Download (Mbps)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-sm bg-emerald-400 inline-block"></span>
+                        <span class="text-slate-300">Upload (Mbps)</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Wrapper Canvas Responsif -->
+            <div id="chart-container" class="relative w-full h-52 sm:h-64 rounded-xl bg-slate-950/60 border border-slate-800/80 overflow-hidden">
+                <canvas id="trafficCanvas" class="block w-full h-full"></canvas>
+            </div>
+        </section>
+
+        <!-- DAFTAR PERANGKAT TERTAUT (CONNECTED DEVICES) -->
+        <section class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <svg class="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/>
+                        </svg>
+                        <span>Perangkat Tertaut & Aplikasi yang Sedang Dibuka</span>
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Menampilkan nama device, tanggal & waktu tertaut, durasi koneksi, serta aplikasi & keterangan aktivitasnya</p>
+                </div>
+                
+                <!-- Pencarian Perangkat -->
+                <div class="relative w-full sm:w-64">
+                    <svg class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <input type="text" id="search-device" oninput="renderDevices()" placeholder="Cari nama device / aplikasi..." class="w-full bg-cyber-card border border-cyber-border rounded-xl pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition">
+                </div>
+            </div>
+
+            <!-- Grid Kartu Perangkat -->
+            <div id="devices-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <!-- Diisi dinamis oleh JS -->
+            </div>
+        </section>
+
+        <!-- LOG AKTIVITAS & RIWAYAT APLIKASI REAL-TIME -->
+        <section class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-6">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+                        </svg>
+                        <span>Log Aktivitas & Riwayat Aplikasi (Live Packet / DNS Inspector)</span>
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Catatan waktu nyata setiap perangkat membuka aplikasi atau mengakses server tujuan</p>
+                </div>
+
+                <!-- Filter Log -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="filter-log-device" onchange="renderLogs()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Perangkat</option>
+                    </select>
+
+                    <select id="filter-log-app" onchange="renderLogs()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Aplikasi</option>
+                    </select>
+
+                    <button onclick="clearLogs()" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
+                        Bersihkan
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabel Log Responsif -->
+            <div class="overflow-x-auto rounded-xl border border-slate-800">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-900/90 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                            <th class="py-3 px-4 font-semibold">Tanggal & Waktu (WIB)</th>
+                            <th class="py-3 px-4 font-semibold">Nama Perangkat</th>
+                            <th class="py-3 px-4 font-semibold">Aplikasi</th>
+                            <th class="py-3 px-4 font-semibold">Keterangan Aktivitas & Domain</th>
+                            <th class="py-3 px-4 font-semibold text-right">Arus Data</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logs-table-body" class="divide-y divide-slate-800/70 text-xs sm:text-sm">
+                        <!-- Diisi dinamis oleh JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL 1: DETAIL PERANGKAT & RIWAYAT KHUSUS PERANGKAT                    -->
+    <!-- ======================================================================= -->
+    <div id="modal-device-detail" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-cyber-card border border-slate-700 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/60">
+                <div>
+                    <h3 id="detail-name" class="font-bold text-white text-base">Nama Perangkat</h3>
+                    <p id="detail-ip-mac" class="text-xs font-mono text-slate-400">192.168.43.102 • AA:BB:CC:DD:EE:FF</p>
+                </div>
+                <button onclick="closeModal('modal-device-detail')" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            
+            <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                <div class="grid grid-cols-2 gap-3 bg-slate-900/70 p-3.5 rounded-xl border border-slate-800 text-xs">
+                    <div>
+                        <span class="text-slate-400 block">Tanggal & Waktu Tertaut:</span>
+                        <span id="detail-connected-at" class="text-slate-200 font-mono font-medium mt-0.5 block">-</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">Durasi Tersambung:</span>
+                        <span id="detail-duration" class="text-emerald-400 font-mono font-medium mt-0.5 block">-</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">Total Download:</span>
+                        <span id="detail-down" class="text-cyan-400 font-mono font-semibold mt-0.5 block">-</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">Total Upload:</span>
+                        <span id="detail-up" class="text-emerald-400 font-mono font-semibold mt-0.5 block">-</span>
+                    </div>
+                </div>
+
+                <div class="bg-cyan-500/10 border border-cyan-500/20 rounded-xl p-3.5">
+                    <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-semibold block mb-1">Aplikasi Aktif Saat Ini</span>
+                    <p id="detail-current-app" class="text-sm font-bold text-white">-</p>
+                    <p id="detail-current-domain" class="text-xs font-mono text-slate-400 mt-1">-</p>
+                </div>
+
+                <div>
+                    <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Riwayat Aplikasi Dibuka Perangkat Ini</h4>
+                    <div id="detail-history-list" class="space-y-2"></div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-slate-800 bg-slate-900/60 flex justify-end">
+                <button onclick="closeModal('modal-device-detail')" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-white transition cursor-pointer">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL 2: TAMBAH PERANGKAT SIMULASI                                      -->
+    <!-- ======================================================================= -->
+    <div id="modal-add-device" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-cyber-card border border-slate-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/60">
+                <h3 class="font-bold text-white text-base">Simulasikan Perangkat Baru Tertaut</h3>
+                <button onclick="closeModal('modal-add-device')" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            
+            <form onsubmit="handleAddDevice(event)" class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Nama Device Perangkat</label>
+                    <input type="text" id="input-device-name" required placeholder="Contoh: POCO X6 Pro / Laptop Lenovo" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Jenis Perangkat</label>
+                    <select id="input-device-type" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500">
+                        <option value="android">HP Android</option>
+                        <option value="iphone">iPhone / iPad (iOS)</option>
+                        <option value="laptop">Laptop / PC Windows</option>
+                        <option value="tv">Smart TV / STB</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Aplikasi Awal yang Dibuka</label>
+                    <select id="input-device-app" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500">
+                        <option value="0">TikTok — Scrolling feed & live stream</option>
+                        <option value="1">YouTube — Streaming video HD 1080p</option>
+                        <option value="2">Mobile Legends — Bermain rank match</option>
+                        <option value="3">WhatsApp — Panggilan video / kirim media</option>
+                        <option value="4">Instagram — Browsing Reels & Stories</option>
+                        <option value="5">Shopee — Live shopping & katalog</option>
+                    </select>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeModal('modal-add-device')" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 cursor-pointer">Tautkan ke Hotspot</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL 3: PENGATURAN KEAMANAN & UBAH PIN PASSCODE                        -->
+    <!-- ======================================================================= -->
+    <div id="modal-pin-settings" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-cyber-card border border-slate-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/60">
+                <h3 class="font-bold text-white text-base">Pengaturan Passcode & Auto-Lock</h3>
+                <button onclick="closeModal('modal-pin-settings')" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            
+            <form onsubmit="handleChangePin(event)" class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Passcode Lama (6 Digit Angka)</label>
+                    <input type="password" inputmode="numeric" maxlength="6" pattern="\d{6}" id="input-old-pin" required placeholder="Masukkan PIN saat ini" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest text-white focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Passcode Baru (6 Digit Angka)</label>
+                    <input type="password" inputmode="numeric" maxlength="6" pattern="\d{6}" id="input-new-pin" required placeholder="Contoh: 654321" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest text-white focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Konfirmasi Passcode Baru</label>
+                    <input type="password" inputmode="numeric" maxlength="6" pattern="\d{6}" id="input-confirm-pin" required placeholder="Ulangi PIN baru" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest text-white focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <div class="flex items-center justify-between bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <div>
+                        <span class="text-xs font-semibold text-white block">Kunci Otomatis saat Minimize / Keluar</span>
+                        <span class="text-[11px] text-slate-400">Wajibkan PIN setiap kali aplikasi dibuka kembali</span>
+                    </div>
+                    <input type="checkbox" id="toggle-autolock" checked onchange="toggleAutoLockSetting()" class="w-4 h-4 accent-cyan-500 cursor-pointer">
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeModal('modal-pin-settings')" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">Simpan Passcode</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL 4: PANDUAN BUILD APK & ANTI FORCE-STOP ANDROID (LENGKAP)          -->
+    <!-- ======================================================================= -->
+    <div id="modal-apk-guide" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-cyber-card border border-slate-700 rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/80 shrink-0">
+                <div>
+                    <h3 class="font-bold text-white text-base">Panduan Build Android APK & Proteksi Anti Force-Stop</h3>
+                    <p class="text-xs text-slate-400">Arsitektur Capacitor / Android Studio + Device Admin + Accessibility Guard</p>
+                </div>
+                <button onclick="closeModal('modal-apk-guide')" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+
+            <!-- Tab Navigasi Panduan -->
+            <div class="flex border-b border-slate-800 bg-slate-900/40 px-4 gap-2 overflow-x-auto shrink-0">
+                <button onclick="switchGuideTab('tab-arch')" id="btn-tab-arch" class="guide-tab-btn py-2.5 px-3 text-xs font-semibold border-b-2 border-cyan-400 text-cyan-400 whitespace-nowrap cursor-pointer">1. Penjelasan Teknis & Build APK</button>
+                <button onclick="switchGuideTab('tab-service')" id="btn-tab-service" class="guide-tab-btn py-2.5 px-3 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer">2. Foreground Service (START_STICKY)</button>
+                <button onclick="switchGuideTab('tab-admin')" id="btn-tab-admin" class="guide-tab-btn py-2.5 px-3 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer">3. Device Admin & Accessibility Guard</button>
+                <button onclick="switchGuideTab('tab-termux')" id="btn-tab-termux" class="guide-tab-btn py-2.5 px-3 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer">4. Termux Node.js Real Data</button>
+            </div>
+            
+            <div class="p-5 overflow-y-auto text-xs sm:text-sm text-slate-300 space-y-4 leading-relaxed">
+                
+                <!-- TAB 1: PENJELASAN TEKNIS & BUILD APK -->
+                <div id="tab-arch" class="guide-tab-content space-y-3">
+                    <div class="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3.5 text-amber-200 text-xs">
+                        <strong>Fakta Keamanan OS Android:</strong> Secara bawaan, sistem operasi Android melindungi tombol <em>"Paksa Berhenti (Force Stop)"</em> di menu Pengaturan agar tidak ada malware yang mengunci HP pengguna. Namun, aplikasi pengawasan resmi (seperti aplikasi Parental Control / MDM) mencegah <em>Force Stop</em> dan <em>Uninstall</em> dengan menggabungkan <strong>3 mekanisme resmi Android</strong> berikut:
+                    </div>
+
+                    <ul class="space-y-2 text-xs text-slate-300 list-disc pl-5">
+                        <li><strong>Foreground Service (<code>START_STICKY</code>):</strong> Menjalankan proses pemantau dengan notifikasi persisten sehingga sistem Android tidak membunuhnya saat RAM penuh, dan langsung menghidupkannya ulang jika terhenti.</li>
+                        <li><strong>Device Administrator (<code>DeviceAdminReceiver</code>):</strong> Mengunci tombol <em>Uninstall</em> sehingga aplikasi tidak dapat dihapus sebelum memasukkan PIN admin.</li>
+                        <li><strong>Accessibility Service Guard:</strong> Mendeteksi jendela <em>Info Aplikasi (App Info)</em> di Pengaturan Android saat pengguna mencoba menekan tombol <strong>"Paksa Berhenti / Force Stop"</strong>, lalu otomatis menekan tombol <em>Back / Home</em> atau menampilkan layar kunci PIN.</li>
+                    </ul>
+
+                    <div class="space-y-1.5 pt-2">
+                        <div class="flex items-center justify-between">
+                            <h4 class="font-bold text-white text-xs">Langkah Membungkus File HTML Ini Menjadi Project Android APK (Capacitor):</h4>
+                            <button onclick="copyCodeBlock('code-capacitor')" class="text-[11px] text-cyan-400 hover:underline cursor-pointer">Salin Perintah</button>
+                        </div>
+                        <pre id="code-capacitor" class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-cyan-300 overflow-x-auto">mkdir netpulse-apk && cd netpulse-apk
+npm init -y
+npm install @capacitor/core @capacitor/cli @capacitor/android
+npx cap init "NetPulse Hotspot" "com.netpulse.hotspot" --web-dir www
+mkdir www
+# Simpan file HTML ini sebagai www/index.html
+npx cap add android
+npx cap sync android
+# Buka di Android Studio atau build via Gradle:
+cd android && ./gradlew assembleDebug</pre>
+                    </div>
+                </div>
+
+                <!-- TAB 2: FOREGROUND SERVICE -->
+                <div id="tab-service" class="guide-tab-content hidden space-y-3">
+                    <p class="text-xs text-slate-400">Tambahkan kelas <code>HotspotMonitorService.java</code> di folder <code>android/app/src/main/java/com/netpulse/hotspot/</code> agar aplikasi tetap berjalan di latar belakang dengan mode <code>START_STICKY</code>.</p>
+                    <div class="flex items-center justify-between">
+                        <span class="font-mono text-xs text-emerald-400">HotspotMonitorService.java</span>
+                        <button onclick="copyCodeBlock('code-service')" class="text-[11px] text-cyan-400 hover:underline cursor-pointer">Salin Kode</button>
+                    </div>
+                    <pre id="code-service" class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto">package com.netpulse.hotspot;
+
+import android.app.*;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import androidx.core.app.NotificationCompat;
+
+public class HotspotMonitorService extends Service {
+    private static final String CHANNEL_ID = "NetPulseGuardChannel";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID, "NetPulse Hotspot Protection", NotificationManager.IMPORTANCE_LOW);
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("NetPulse Hotspot Aktif")
+            .setContentText("Memantau arus data & perangkat tertaut...")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build();
+        startForeground(101, notification);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // START_STICKY memerintahkan Android menghidupkan ulang service jika dimatikan
+        return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Jadwalkan restart instan jika aplikasi di-swipe dari Recent Apps
+        Intent restartIntent = new Intent(getApplicationContext(), this.getClass());
+        PendingIntent pendingIntent = PendingIntent.getService(
+            this, 1, restartIntent, PendingIntent.FLAG_IMMUTABLE);
+        AlarmManager alarm = (AlarmManager) getSystemService(ALARM_SERVICE);
+        alarm.set(AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 1000, pendingIntent);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+}</pre>
+                </div>
+
+                <!-- TAB 3: DEVICE ADMIN & ACCESSIBILITY GUARD -->
+                <div id="tab-admin" class="guide-tab-content hidden space-y-3">
+                    <p class="text-xs text-slate-400">Kombinasi <strong>AccessibilityService</strong> (untuk memblokir layar Force Stop di Settings) dan <strong>DeviceAdminReceiver</strong> (untuk mencegah Uninstall tanpa izin).</p>
+                    <div class="flex items-center justify-between">
+                        <span class="font-mono text-xs text-purple-400">AntiForceStopAccessibilityService.java</span>
+                        <button onclick="copyCodeBlock('code-a11y')" class="text-[11px] text-cyan-400 hover:underline cursor-pointer">Salin Kode</button>
+                    </div>
+                    <pre id="code-a11y" class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-purple-300 overflow-x-auto">package com.netpulse.hotspot;
+
+import android.accessibilityservice.AccessibilityService;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.List;
+
+public class AntiForceStopAccessibilityService extends AccessibilityService {
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event.getPackageName() == null) return;
+        String pkg = event.getPackageName().toString();
+
+        // Deteksi jika pengguna membuka Pengaturan Sistem (App Info)
+        if (pkg.equals("com.android.settings")) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return;
+
+            // Cek apakah halaman App Info yang terbuka adalah milik NetPulse Hotspot
+            List&lt;AccessibilityNodeInfo&gt; appTitle = root.findAccessibilityNodeInfosByText("NetPulse Hotspot");
+            if (appTitle != null && !appTitle.isEmpty()) {
+                // Otomatis tekan tombol BACK agar tombol Force Stop / Uninstall tidak bisa diklik!
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            }
+        }
+    }
+
+    @Override
+    public void onInterrupt() {}
+}</pre>
+                </div>
+
+                <!-- TAB 4: TERMUX NODE.JS REAL DATA -->
+                <div id="tab-termux" class="guide-tab-content hidden space-y-3">
+                    <p class="text-xs text-slate-400">Jalankan skrip Node.js ini di Termux (Android Root) untuk membaca perangkat tertaut asli dari ARP table & paket DNS.</p>
+                    <div class="flex items-center justify-between">
+                        <span class="font-mono text-xs text-amber-400">server.js (Termux)</span>
+                        <button onclick="copyCodeBlock('code-termux')" class="text-[11px] text-cyan-400 hover:underline cursor-pointer">Salin Kode</button>
+                    </div>
+                    <pre id="code-termux" class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-amber-300 overflow-x-auto">const { exec } = require('child_process');
+const express = require('express');
+const app = express();
+app.use(require('cors')());
+
+// Baca daftar perangkat tertaut dari ARP table interface hotspot (wlan0 / ap0)
+app.get('/api/devices', (req, res) => {
+  exec('su -c "ip neigh show"', (err, stdout) => {
+    const lines = (stdout || '').trim().split('\n');
+    const devices = lines
+      .filter(l => l.includes('REACHABLE') || l.includes('STALE') || l.includes('DELAY'))
+      .map(line => {
+        const p = line.split(' ');
+        return { ip: p[0], iface: p[2], mac: p[4], status: p[5] };
+      });
+    res.json({ devices });
+  });
+});
+
+// Sniffing DNS Port 53 untuk mengetahui aplikasi yang dibuka tiap IP:
+// su -c "tcpdump -i any -n port 53"
+app.listen(3000, () => console.log('NetPulse Bridge aktif di port 3000'));</pre>
+                </div>
+
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-slate-800 bg-slate-900/60 flex justify-end shrink-0">
+                <button onclick="closeModal('modal-apk-guide')" class="px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition cursor-pointer">Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- JAVASCRIPT LOGIC                                                        -->
+    <!-- ======================================================================= -->
+    <script>
+        // =========================================================================
+        // 1. SISTEM KEAMANAN PASSCODE (6-DIGIT PIN, AUTO-LOCK & ANTI-BRUTE FORCE)
+        // =========================================================================
+        const STORAGE_PIN_KEY = 'netpulse_security_pin';
+        const STORAGE_AUTOLOCK_KEY = 'netpulse_autolock_enabled';
+        
+        let savedPin = localStorage.getItem(STORAGE_PIN_KEY) || '123456';
+        let autoLockEnabled = localStorage.getItem(STORAGE_AUTOLOCK_KEY) !== 'false';
+        let currentPinInput = '';
+        let failedAttempts = 0;
+        let lockCooldownUntil = 0;
+        let cooldownTimer = null;
+        let isAppLocked = true;
+
+        function updatePinDots() {
+            const dots = document.querySelectorAll('.pin-dot');
+            dots.forEach((dot, idx) => {
+                if (idx < currentPinInput.length) {
+                    dot.classList.add('bg-cyan-400', 'border-cyan-400', 'scale-110');
+                    dot.classList.remove('border-slate-600');
+                } else {
+                    dot.classList.remove('bg-cyan-400', 'border-cyan-400', 'scale-110');
+                    dot.classList.add('border-slate-600');
+                }
+            });
+        }
+
+        function pressPinDigit(digit) {
+            if (Date.now() < lockCooldownUntil) return;
+            if (currentPinInput.length >= 6) return;
+
+            currentPinInput += digit;
+            updatePinDots();
+            document.getElementById('lock-error-msg').textContent = '';
+
+            if (currentPinInput.length === 6) {
+                setTimeout(verifyPinInput, 120);
+            }
+        }
+
+        function deletePinDigit() {
+            if (Date.now() < lockCooldownUntil) return;
+            currentPinInput = currentPinInput.slice(0, -1);
+            updatePinDots();
+        }
+
+        function clearPinInput() {
+            currentPinInput = '';
+            updatePinDots();
+            if (Date.now() >= lockCooldownUntil) {
+                document.getElementById('lock-error-msg').textContent = '';
+            }
+        }
+
+        function verifyPinInput() {
+            if (currentPinInput === savedPin) {
+                // PIN Benar -> Buka Kunci
+                failedAttempts = 0;
+                currentPinInput = '';
+                updatePinDots();
+                isAppLocked = false;
+                const lockScreen = document.getElementById('lock-screen');
+                lockScreen.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(() => lockScreen.classList.add('hidden'), 280);
+                showToast('Akses dibuka. Pemantauan hotspot aktif.', 'success');
+                resizeTrafficCanvas();
+            } else {
+                // PIN Salah
+                failedAttempts++;
+                currentPinInput = '';
+                updatePinDots();
+                
+                const dotsContainer = document.getElementById('pin-dots-container');
+                dotsContainer.classList.remove('animate-shake');
+                void dotsContainer.offsetWidth; // trigger reflow
+                dotsContainer.classList.add('animate-shake');
+
+                if (failedAttempts >= 3) {
+                    startCooldown(30);
+                } else {
+                    const sisa = 3 - failedAttempts;
+                    document.getElementById('lock-error-msg').textContent = `Passcode salah! Sisa percobaan: ${sisa}x`;
+                }
+            }
+        }
+
+        function startCooldown(seconds) {
+            lockCooldownUntil = Date.now() + seconds * 1000;
+            const errEl = document.getElementById('lock-error-msg');
+            
+            if (cooldownTimer) clearInterval(cooldownTimer);
+            cooldownTimer = setInterval(() => {
+                const remaining = Math.ceil((lockCooldownUntil - Date.now()) / 1000);
+                if (remaining <= 0) {
+                    clearInterval(cooldownTimer);
+                    failedAttempts = 0;
+                    errEl.textContent = '';
+                } else {
+                    errEl.textContent = `Terlalu banyak percobaan salah. Tunggu ${remaining} detik...`;
+                }
+            }, 300);
+            errEl.textContent = `Terlalu banyak percobaan salah. Tunggu ${seconds} detik...`;
+        }
+
+        function lockApplication(manual = false) {
+            if (isAppLocked && !manual) return;
+            isAppLocked = true;
+            currentPinInput = '';
+            updatePinDots();
+            document.getElementById('lock-error-msg').textContent = '';
+            
+            const lockScreen = document.getElementById('lock-screen');
+            lockScreen.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                lockScreen.classList.remove('opacity-0', 'pointer-events-none');
+            });
+
+            if (manual) {
+                showToast('Aplikasi dikunci dengan Passcode.', 'info');
+            }
+        }
+
+        // Auto-Lock saat aplikasi diminimize / pindah tab / keluar
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && autoLockEnabled) {
+                lockApplication(false);
+            }
+        });
+
+        window.addEventListener('blur', () => {
+            if (autoLockEnabled) {
+                lockApplication(false);
+            }
+        });
+
+        // Dukungan input keyboard angka saat layar kunci aktif
+        document.addEventListener('keydown', (e) => {
+            if (!isAppLocked) return;
+            if (e.key >= '0' && e.key <= '9') {
+                pressPinDigit(e.key);
+            } else if (e.key === 'Backspace') {
+                deletePinDigit();
+            } else if (e.key === 'Escape') {
+                clearPinInput();
+            }
+        });
+
+        function openPinSettingsModal() {
+            document.getElementById('toggle-autolock').checked = autoLockEnabled;
+            document.getElementById('input-old-pin').value = '';
+            document.getElementById('input-new-pin').value = '';
+            document.getElementById('input-confirm-pin').value = '';
+            openModal('modal-pin-settings');
+        }
+
+        function toggleAutoLockSetting() {
+            autoLockEnabled = document.getElementById('toggle-autolock').checked;
+            localStorage.setItem(STORAGE_AUTOLOCK_KEY, autoLockEnabled);
+            showToast(autoLockEnabled ? 'Auto-Lock diaktifkan.' : 'Auto-Lock dinonaktifkan.', 'info');
+        }
+
+        function handleChangePin(e) {
+            e.preventDefault();
+            const oldPin = document.getElementById('input-old-pin').value.trim();
+            const newPin = document.getElementById('input-new-pin').value.trim();
+            const confirmPin = document.getElementById('input-confirm-pin').value.trim();
+
+            if (oldPin !== savedPin) {
+                showToast('Passcode lama tidak sesuai!', 'warning');
+                return;
+            }
+            if (!/^\d{6}$/.test(newPin)) {
+                showToast('Passcode baru harus tepat 6 digit angka!', 'warning');
+                return;
+            }
+            if (newPin !== confirmPin) {
+                showToast('Konfirmasi passcode baru tidak cocok!', 'warning');
+                return;
+            }
+
+            savedPin = newPin;
+            localStorage.setItem(STORAGE_PIN_KEY, savedPin);
+            closeModal('modal-pin-settings');
+            showToast('Passcode baru berhasil disimpan!', 'success');
+        }
+
+        // =========================================================================
+        // 2. DATABASE PROFIL APLIKASI & AKTIVITAS HOTSPOT
+        // =========================================================================
+        const APP_PROFILES = [
+            {
+                app: "TikTok",
+                badgeBg: "bg-pink-500/15 border-pink-500/30",
+                textColor: "text-pink-400",
+                activities: [
+                    { desc: "Scrolling feed & live stream", domain: "pull-flv-f11.tiktokcdn.com", downRange: [4.5, 11.4], upRange: [0.2, 0.6] },
+                    { desc: "Menonton video pendek For You (FYP)", domain: "v16-webapp-prime.tiktok.com", downRange: [3.2, 8.2], upRange: [0.1, 0.4] }
+                ]
+            },
+            {
+                app: "YouTube",
+                badgeBg: "bg-red-500/15 border-red-500/30",
+                textColor: "text-red-400",
+                activities: [
+                    { desc: "Streaming video HD 1080p", domain: "rr3---sn-npoe7ne6.googlevideo.com", downRange: [6.2, 14.8], upRange: [0.2, 0.5] },
+                    { desc: "Menonton YouTube Shorts", domain: "youtubei.googleapis.com", downRange: [2.4, 5.8], upRange: [0.1, 0.3] }
+                ]
+            },
+            {
+                app: "Mobile Legends",
+                badgeBg: "bg-amber-500/15 border-amber-500/30",
+                textColor: "text-amber-400",
+                activities: [
+                    { desc: "Bermain rank match (Ping 22ms)", domain: "sg-lobby.mobilelegends.com", downRange: [0.4, 1.2], upRange: [0.3, 0.9] },
+                    { desc: "Mengunduh update resource patch", domain: "cdn.mlbb.moonton.com", downRange: [8.0, 15.5], upRange: [0.2, 0.4] }
+                ]
+            },
+            {
+                app: "WhatsApp",
+                badgeBg: "bg-emerald-500/15 border-emerald-500/30",
+                textColor: "text-emerald-400",
+                activities: [
+                    { desc: "Panggilan video / kirim media", domain: "v.whatsapp.net (UDP/3478)", downRange: [1.5, 3.4], upRange: [1.4, 2.9] },
+                    { desc: "Chatting & unduh dokumen grup", domain: "mmg.whatsapp.net", downRange: [0.3, 1.4], upRange: [0.1, 0.7] }
+                ]
+            },
+            {
+                app: "Instagram",
+                badgeBg: "bg-purple-500/15 border-purple-500/30",
+                textColor: "text-purple-400",
+                activities: [
+                    { desc: "Menonton Instagram Reels & Stories", domain: "scontent-cgk1-1.cdninstagram.com", downRange: [2.8, 7.2], upRange: [0.1, 0.4] }
+                ]
+            },
+            {
+                app: "Shopee",
+                badgeBg: "bg-orange-500/15 border-orange-500/30",
+                textColor: "text-orange-400",
+                activities: [
+                    { desc: "Live shopping & browsing katalog", domain: "cf.shopee.co.id", downRange: [2.0, 5.1], upRange: [0.1, 0.3] }
+                ]
+            },
+            {
+                app: "Chrome / Browser",
+                badgeBg: "bg-cyan-500/15 border-cyan-500/30",
+                textColor: "text-cyan-400",
+                activities: [
+                    { desc: "Browsing web & sinkronisasi Cloud", domain: "www.google.com / cloudflare.com", downRange: [0.5, 3.6], upRange: [0.2, 1.1] }
+                ]
+            }
+        ];
+
+        // =========================================================================
+        // 3. FORMAT WAKTU & DATA PERANGKAT TERTAUT
+        // =========================================================================
+        let isSimulating = true;
+        let peakDownload = 34.6;
+        let peakUpload = 8.9;
+        let totalDownloadMB = 2980.5;
+        let totalUploadMB = 452.2;
+
+        function formatWaktuIndonesia(dateObj) {
+            const bulan = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+            const tgl = String(dateObj.getDate()).padStart(2, '0');
+            const bln = bulan[dateObj.getMonth()];
+            const thn = dateObj.getFullYear();
+            const jam = String(dateObj.getHours()).padStart(2, '0');
+            const mnt = String(dateObj.getMinutes()).padStart(2, '0');
+            const dtk = String(dateObj.getSeconds()).padStart(2, '0');
+            return `${tgl} ${bln} ${thn}, ${jam}:${mnt}:${dtk} WIB`;
+        }
+
+        function formatJamSaja(dateObj) {
+            return `${String(dateObj.getHours()).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')}:${String(dateObj.getSeconds()).padStart(2, '0')}`;
+        }
+
+        function formatDurasi(startTimeMs) {
+            const diffSec = Math.max(1, Math.floor((Date.now() - startTimeMs) / 1000));
+            const h = Math.floor(diffSec / 3600);
+            const m = Math.floor((diffSec % 3600) / 60);
+            const s = diffSec % 60;
+            if (h > 0) return `${h}j ${m}m ${s}d`;
+            if (m > 0) return `${m}m ${s}d`;
+            return `${s} detik`;
+        }
+
+        function formatDataSize(mb) {
+            return mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : mb.toFixed(1) + " MB";
+        }
+
+        const nowMs = Date.now();
+        let connectedDevices = [
+            {
+                id: "dev-1",
+                name: "Samsung Galaxy A55",
+                type: "android",
+                ip: "192.168.43.102",
+                mac: "8C:45:00:A1:92:1B",
+                connectedTimestamp: nowMs - (78 * 60 * 1000),
+                connectedAtText: formatWaktuIndonesia(new Date(nowMs - (78 * 60 * 1000))),
+                blocked: false,
+                currentAppIndex: 0, // TikTok
+                currentActivityIndex: 0,
+                currentDownMbps: 8.6,
+                currentUpMbps: 0.4,
+                totalDownMB: 1150.4,
+                totalUpMB: 88.2,
+                history: [
+                    { time: formatWaktuIndonesia(new Date(nowMs - 45 * 60000)), app: "WhatsApp", desc: "Panggilan video / kirim media", domain: "v.whatsapp.net" },
+                    { time: formatWaktuIndonesia(new Date(nowMs - 20 * 60000)), app: "TikTok", desc: "Scrolling feed & live stream", domain: "pull-flv-f11.tiktokcdn.com" }
+                ]
+            },
+            {
+                id: "dev-2",
+                name: "Redmi Note 13",
+                type: "android",
+                ip: "192.168.43.105",
+                mac: "D4:61:9D:44:81:0F",
+                connectedTimestamp: nowMs - (54 * 60 * 1000),
+                connectedAtText: formatWaktuIndonesia(new Date(nowMs - (54 * 60 * 1000))),
+                blocked: false,
+                currentAppIndex: 2, // Mobile Legends
+                currentActivityIndex: 0,
+                currentDownMbps: 0.8,
+                currentUpMbps: 0.6,
+                totalDownMB: 410.8,
+                totalUpMB: 92.5,
+                history: [
+                    { time: formatWaktuIndonesia(new Date(nowMs - 50 * 60000)), app: "YouTube", desc: "Streaming video HD 1080p", domain: "rr3---sn-npoe7ne6.googlevideo.com" },
+                    { time: formatWaktuIndonesia(new Date(nowMs - 18 * 60000)), app: "Mobile Legends", desc: "Bermain rank match (Ping 22ms)", domain: "sg-lobby.mobilelegends.com" }
+                ]
+            },
+            {
+                id: "dev-3",
+                name: "iPhone 14 Pro",
+                type: "iphone",
+                ip: "192.168.43.110",
+                mac: "F0:18:98:7C:3E:22",
+                connectedTimestamp: nowMs - (38 * 60 * 1000),
+                connectedAtText: formatWaktuIndonesia(new Date(nowMs - (38 * 60 * 1000))),
+                blocked: false,
+                currentAppIndex: 3, // WhatsApp
+                currentActivityIndex: 0,
+                currentDownMbps: 2.3,
+                currentUpMbps: 2.1,
+                totalDownMB: 540.2,
+                totalUpMB: 185.0,
+                history: [
+                    { time: formatWaktuIndonesia(new Date(nowMs - 35 * 60000)), app: "Instagram", desc: "Menonton Instagram Reels & Stories", domain: "scontent-cgk1-1.cdninstagram.com" },
+                    { time: formatWaktuIndonesia(new Date(nowMs - 12 * 60000)), app: "WhatsApp", desc: "Panggilan video / kirim media", domain: "v.whatsapp.net (UDP/3478)" }
+                ]
+            },
+            {
+                id: "dev-4",
+                name: "Laptop Asus Vivobook",
+                type: "laptop",
+                ip: "192.168.43.114",
+                mac: "A4:BB:6D:90:12:4C",
+                connectedTimestamp: nowMs - (95 * 60 * 1000),
+                connectedAtText: formatWaktuIndonesia(new Date(nowMs - (95 * 60 * 1000))),
+                blocked: false,
+                currentAppIndex: 1, // YouTube HD
+                currentActivityIndex: 0,
+                currentDownMbps: 10.5,
+                currentUpMbps: 0.3,
+                totalDownMB: 780.6,
+                totalUpMB: 65.4,
+                history: [
+                    { time: formatWaktuIndonesia(new Date(nowMs - 80 * 60000)), app: "Chrome / Browser", desc: "Browsing web & sinkronisasi Cloud", domain: "www.google.com" },
+                    { time: formatWaktuIndonesia(new Date(nowMs - 25 * 60000)), app: "YouTube", desc: "Streaming video HD 1080p", domain: "rr3---sn-npoe7ne6.googlevideo.com" }
+                ]
+            },
+            {
+                id: "dev-5",
+                name: "Vivo Y27",
+                type: "android",
+                ip: "192.168.43.119",
+                mac: "38:80:DF:55:B0:9A",
+                connectedTimestamp: nowMs - (14 * 60 * 1000),
+                connectedAtText: formatWaktuIndonesia(new Date(nowMs - (14 * 60 * 1000))),
+                blocked: false,
+                currentAppIndex: 5, // Shopee
+                currentActivityIndex: 0,
+                currentDownMbps: 2.8,
+                currentUpMbps: 0.2,
+                totalDownMB: 128.5,
+                totalUpMB: 25.1,
+                history: [
+                    { time: formatWaktuIndonesia(new Date(nowMs - 14 * 60000)), app: "Shopee", desc: "Live shopping & browsing katalog", domain: "cf.shopee.co.id" }
+                ]
+            }
+        ];
+
+        let activityLogs = [];
+
+        function seedInitialLogs() {
+            connectedDevices.forEach((dev, idx) => {
+                const profile = APP_PROFILES[dev.currentAppIndex];
+                const act = profile.activities[dev.currentActivityIndex];
+                activityLogs.unshift({
+                    id: `log-init-${idx}`,
+                    timestamp: formatWaktuIndonesia(new Date(nowMs - (idx * 15000))),
+                    deviceName: dev.name,
+                    app: profile.app,
+                    textColor: profile.textColor,
+                    desc: act.desc,
+                    domain: act.domain,
+                    speed: `${dev.currentDownMbps.toFixed(1)} Mbps`
+                });
+            });
+        }
+
+        // =========================================================================
+        // 4. GRAFIK ARUS DATA REAL-TIME (HTML5 CANVAS MURNI TANPA LIBRARY LUAR)
+        // =========================================================================
+        const maxDataPoints = 26;
+        let chartLabels = Array.from({ length: maxDataPoints }, (_, i) => formatJamSaja(new Date(Date.now() - (maxDataPoints - 1 - i) * 2000)));
+        let chartDownData = Array.from({ length: maxDataPoints }, () => +(Math.random() * 12 + 16).toFixed(1));
+        let chartUpData = Array.from({ length: maxDataPoints }, () => +(Math.random() * 3 + 2.5).toFixed(1));
+
+        function resizeTrafficCanvas() {
+            const container = document.getElementById('chart-container');
+            const canvas = document.getElementById('trafficCanvas');
+            if (!container || !canvas) return;
+            const dpr = window.devicePixelRatio || 1;
+            const rect = container.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            drawTrafficChart();
+        }
+
+        function drawTrafficChart() {
+            const canvas = document.getElementById('trafficCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            const width = canvas.width / dpr;
+            const height = canvas.height / dpr;
+            if (width <= 0 || height <= 0) return;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, width, height);
+
+            const padLeft = 46;
+            const padRight = 16;
+            const padTop = 18;
+            const padBottom = 26;
+            const plotW = width - padLeft - padRight;
+            const plotH = height - padTop - padBottom;
+
+            const maxVal = Math.max(40, ...chartDownData, ...chartUpData) * 1.15;
+
+            // Grid Horizontal & Label Y (Mbps)
+            ctx.strokeStyle = 'rgba(30, 41, 59, 0.75)';
+            ctx.lineWidth = 1;
+            ctx.fillStyle = '#64748b';
+            ctx.font = '10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+
+            const gridSteps = 4;
+            for (let i = 0; i <= gridSteps; i++) {
+                const y = padTop + (plotH / gridSteps) * i;
+                const val = Math.round(maxVal * (1 - i / gridSteps));
+                ctx.beginPath();
+                ctx.moveTo(padLeft, y);
+                ctx.lineTo(width - padRight, y);
+                ctx.stroke();
+                ctx.fillText(val + 'M', padLeft - 8, y);
+            }
+
+            // Label X (Waktu)
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            const stepX = plotW / (maxDataPoints - 1);
+            for (let i = 0; i < maxDataPoints; i += 5) {
+                const x = padLeft + i * stepX;
+                ctx.fillText(chartLabels[i], x, height - padBottom + 8);
+            }
+
+            // Fungsi menggambar kurva halus dengan area gradien
+            function drawSmoothSeries(dataArr, strokeColor, fillTop, fillBottom) {
+                if (dataArr.length < 2) return;
+                const points = dataArr.map((v, idx) => ({
+                    x: padLeft + idx * stepX,
+                    y: padTop + plotH - (v / maxVal) * plotH
+                }));
+
+                // Area Gradien
+                const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+                grad.addColorStop(0, fillTop);
+                grad.addColorStop(1, fillBottom);
+
+                ctx.beginPath();
+                ctx.moveTo(points[0].x, padTop + plotH);
+                ctx.lineTo(points[0].x, points[0].y);
+
+                for (let i = 0; i < points.length - 1; i++) {
+                    const xc = (points[i].x + points[i + 1].x) / 2;
+                    const yc = (points[i].y + points[i + 1].y) / 2;
+                    ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
+                }
+                const last = points[points.length - 1];
+                ctx.lineTo(last.x, last.y);
+                ctx.lineTo(last.x, padTop + plotH);
+                ctx.closePath();
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                // Garis Utama
+                ctx.beginPath();
+                ctx.moveTo(points[0].x, points[0].y);
+                for (let i = 0; i < points.length - 1; i++) {
+                    const xc = (points[i].x + points[i + 1].x) / 2;
+                    const yc = (points[i].y + points[i + 1].y) / 2;
+                    ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
+                }
+                ctx.lineTo(last.x, last.y);
+                ctx.strokeStyle = strokeColor;
+                ctx.lineWidth = 2.4;
+                ctx.stroke();
+
+                // Titik Aktif di ujung kanan
+                ctx.beginPath();
+                ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+                ctx.fillStyle = strokeColor;
+                ctx.fill();
+            }
+
+            // Gambar Download (Cyan) & Upload (Emerald)
+            drawSmoothSeries(chartDownData, '#06b6d4', 'rgba(6, 182, 212, 0.32)', 'rgba(6, 182, 212, 0.0)');
+            drawSmoothSeries(chartUpData, '#10b981', 'rgba(16, 185, 129, 0.25)', 'rgba(16, 185, 129, 0.0)');
+
+            ctx.restore();
+        }
+
+        window.addEventListener('resize', resizeTrafficCanvas);
+
+        // =========================================================================
+        // 5. SIMULASI ARUS DATA & PERGANTIAN AKTIVITAS REAL-TIME
+        // =========================================================================
+        function runSimulationTick() {
+            if (!isSimulating) return;
+
+            let totalDownSpeed = 0;
+            let totalUpSpeed = 0;
+
+            connectedDevices.forEach(dev => {
+                if (dev.blocked) {
+                    dev.currentDownMbps = 0;
+                    dev.currentUpMbps = 0;
+                    return;
+                }
+
+                // Peluang 20% perangkat berpindah aktivitas / membuka aplikasi lain
+                if (Math.random() < 0.20) {
+                    const newAppIdx = Math.floor(Math.random() * APP_PROFILES.length);
+                    const profile = APP_PROFILES[newAppIdx];
+                    const newActIdx = Math.floor(Math.random() * profile.activities.length);
+                    const act = profile.activities[newActIdx];
+
+                    dev.currentAppIndex = newAppIdx;
+                    dev.currentActivityIndex = newActIdx;
+
+                    const timeStr = formatWaktuIndonesia(new Date());
+                    
+                    dev.history.unshift({
+                        time: timeStr,
+                        app: profile.app,
+                        desc: act.desc,
+                        domain: act.domain
+                    });
+                    if (dev.history.length > 15) dev.history.pop();
+
+                    const estSpeed = (Math.random() * (act.downRange[1] - act.downRange[0]) + act.downRange[0]).toFixed(1);
+                    activityLogs.unshift({
+                        id: `log-${Date.now()}-${Math.random()}`,
+                        timestamp: timeStr,
+                        deviceName: dev.name,
+                        app: profile.app,
+                        textColor: profile.textColor,
+                        desc: act.desc,
+                        domain: act.domain,
+                        speed: `${estSpeed} Mbps`
+                    });
+                    if (activityLogs.length > 40) activityLogs.pop();
+                }
+
+                const profile = APP_PROFILES[dev.currentAppIndex];
+                const act = profile.activities[dev.currentActivityIndex];
+
+                const down = +(Math.random() * (act.downRange[1] - act.downRange[0]) + act.downRange[0]).toFixed(1);
+                const up = +(Math.random() * (act.upRange[1] - act.upRange[0]) + act.upRange[0]).toFixed(1);
+
+                dev.currentDownMbps = down;
+                dev.currentUpMbps = up;
+
+                const addedDownMB = (down / 8) * 2;
+                const addedUpMB = (up / 8) * 2;
+
+                dev.totalDownMB += addedDownMB;
+                dev.totalUpMB += addedUpMB;
+
+                totalDownSpeed += down;
+                totalUpSpeed += up;
+                totalDownloadMB += addedDownMB;
+                totalUploadMB += addedUpMB;
+            });
+
+            totalDownSpeed = +totalDownSpeed.toFixed(1);
+            totalUpSpeed = +totalUpSpeed.toFixed(1);
+
+            if (totalDownSpeed > peakDownload) peakDownload = totalDownSpeed;
+            if (totalUpSpeed > peakUpload) peakUpload = totalUpSpeed;
+
+            chartLabels.push(formatJamSaja(new Date()));
+            chartDownData.push(totalDownSpeed);
+            chartUpData.push(totalUpSpeed);
+
+            if (chartLabels.length > maxDataPoints) {
+                chartLabels.shift();
+                chartDownData.shift();
+                chartUpData.shift();
+            }
+
+            if (!isAppLocked) {
+                drawTrafficChart();
+            }
+
+            updateSummaryCards(totalDownSpeed, totalUpSpeed);
+            renderDevices();
+            renderLogs();
+        }
+
+        // =========================================================================
+        // 6. RENDER UI (SUMMARY, KARTU PERANGKAT, TABEL LOG)
+        // =========================================================================
+        function updateSummaryCards(downSpeed, upSpeed) {
+            const activeCount = connectedDevices.filter(d => !d.blocked).length;
+            const blockedCount = connectedDevices.filter(d => d.blocked).length;
+
+            document.getElementById('metric-devices').textContent = activeCount;
+            const blockedEl = document.getElementById('metric-blocked');
+            if (blockedCount > 0) {
+                blockedEl.textContent = `(${blockedCount} diblokir)`;
+                blockedEl.classList.remove('hidden');
+            } else {
+                blockedEl.classList.add('hidden');
+            }
+
+            document.getElementById('metric-download').textContent = downSpeed.toFixed(1);
+            document.getElementById('metric-peak-down').textContent = peakDownload.toFixed(1) + ' Mbps';
+            document.getElementById('metric-down-kbps').textContent = (downSpeed / 8).toFixed(2) + ' MB/s';
+
+            document.getElementById('metric-upload').textContent = upSpeed.toFixed(1);
+            document.getElementById('metric-peak-up').textContent = peakUpload.toFixed(1) + ' Mbps';
+            document.getElementById('metric-up-kbps').textContent = Math.round((upSpeed / 8) * 1024) + ' KB/s';
+
+            const totalQuotaMB = totalDownloadMB + totalUploadMB;
+            if (totalQuotaMB >= 1024) {
+                document.getElementById('metric-quota').textContent = (totalQuotaMB / 1024).toFixed(2);
+                document.getElementById('metric-quota-unit').textContent = 'GB';
+            } else {
+                document.getElementById('metric-quota').textContent = totalQuotaMB.toFixed(0);
+                document.getElementById('metric-quota-unit').textContent = 'MB';
+            }
+
+            document.getElementById('metric-total-down').textContent = formatDataSize(totalDownloadMB);
+            document.getElementById('metric-total-up').textContent = formatDataSize(totalUploadMB);
+        }
+
+        function getDeviceTypeSvg(type) {
+            if (type === 'laptop') {
+                return `<svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>`;
+            }
+            if (type === 'iphone') {
+                return `<svg class="w-5 h-5 text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>`;
+            }
+            return `<svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>`;
+        }
+
+        function renderDevices() {
+            const grid = document.getElementById('devices-grid');
+            const query = document.getElementById('search-device').value.toLowerCase().trim();
+
+            const filtered = connectedDevices.filter(dev => {
+                const profile = APP_PROFILES[dev.currentAppIndex];
+                return dev.name.toLowerCase().includes(query) ||
+                       dev.ip.includes(query) ||
+                       profile.app.toLowerCase().includes(query);
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `<div class="col-span-full bg-cyber-card border border-cyber-border rounded-2xl p-8 text-center text-slate-400 text-sm">Tidak ada perangkat yang cocok dengan pencarian "<span class="text-white font-semibold">${query}</span>".</div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(dev => {
+                const profile = APP_PROFILES[dev.currentAppIndex];
+                const act = profile.activities[dev.currentActivityIndex];
+                const duration = formatDurasi(dev.connectedTimestamp);
+
+                return `
+                    <div class="bg-cyber-card hover:bg-cyber-cardHover border ${dev.blocked ? 'border-rose-500/40 opacity-75' : 'border-cyber-border'} rounded-2xl p-4 sm:p-5 transition flex flex-col justify-between gap-4">
+                        <div>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-slate-800/90 border border-slate-700 flex items-center justify-center shrink-0">
+                                        ${getDeviceTypeSvg(dev.type)}
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-white text-sm sm:text-base leading-tight">${dev.name}</h3>
+                                        <p class="text-[11px] font-mono text-slate-400 mt-0.5">${dev.ip} • <span class="text-slate-500">${dev.mac}</span></p>
+                                    </div>
+                                </div>
+                                
+                                ${dev.blocked 
+                                    ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 shrink-0">Diblokir</span>`
+                                    : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 flex items-center gap-1.5">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Aktif
+                                       </span>`
+                                }
+                            </div>
+
+                            <!-- Tanggal & Waktu Tertaut -->
+                            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                                <span>Tertaut: <strong class="text-slate-200 font-mono font-normal">${dev.connectedAtText}</strong></span>
+                                <span class="font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">${duration}</span>
+                            </div>
+
+                            <!-- Aplikasi yang Sedang Dibuka & Keterangan -->
+                            <div class="mt-3 rounded-xl p-3 border ${dev.blocked ? 'bg-slate-900/60 border-slate-800' : profile.badgeBg}">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Aplikasi Dibuka:</span>
+                                    <span class="text-xs font-mono font-bold ${dev.blocked ? 'text-slate-500' : 'text-cyan-300'}">
+                                        ↓ ${dev.currentDownMbps.toFixed(1)} Mbps
+                                    </span>
+                                </div>
+                                ${dev.blocked ? `
+                                    <p class="text-xs font-semibold text-rose-400">Koneksi Internet Diputus</p>
+                                    <p class="text-[11px] text-slate-500 mt-0.5">Paket data dari perangkat ini diblokir oleh firewall hotspot.</p>
+                                ` : `
+                                    <p class="font-bold text-white text-sm flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full bg-current ${profile.textColor}"></span>
+                                        <span>${profile.app}</span>
+                                    </p>
+                                    <p class="text-xs text-slate-200 mt-1">${act.desc}</p>
+                                    <p class="text-[10px] font-mono text-slate-400 mt-1 truncate">Host: ${act.domain}</p>
+                                `}
+                            </div>
+                        </div>
+
+                        <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                            <div class="text-[11px] font-mono">
+                                <span class="text-slate-500 block text-[10px] uppercase">Kuota Sesi</span>
+                                <span class="text-cyan-400">↓ ${formatDataSize(dev.totalDownMB)}</span>
+                                <span class="text-slate-600 mx-1">|</span>
+                                <span class="text-emerald-400">↑ ${formatDataSize(dev.totalUpMB)}</span>
+                            </div>
+
+                            <div class="flex items-center gap-1.5">
+                                <button onclick="openDeviceDetail('${dev.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                                    Riwayat
+                                </button>
+                                <button onclick="toggleBlockDevice('${dev.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium ${dev.blocked ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-rose-500/15 text-rose-400 border-rose-500/30 hover:bg-rose-500/25'} border transition cursor-pointer">
+                                    ${dev.blocked ? 'Buka' : 'Blokir'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateFilterDropdowns() {
+            const devSelect = document.getElementById('filter-log-device');
+            const currentDevVal = devSelect.value;
+            devSelect.innerHTML = `<option value="ALL">Semua Perangkat (${connectedDevices.length})</option>` +
+                connectedDevices.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+            devSelect.value = currentDevVal || 'ALL';
+
+            const appSelect = document.getElementById('filter-log-app');
+            if (appSelect.options.length <= 1) {
+                appSelect.innerHTML = `<option value="ALL">Semua Aplikasi</option>` +
+                    APP_PROFILES.map(p => `<option value="${p.app}">${p.app}</option>`).join('');
+            }
+        }
+
+        function renderLogs() {
+            const tbody = document.getElementById('logs-table-body');
+            const filterDev = document.getElementById('filter-log-device').value;
+            const filterApp = document.getElementById('filter-log-app').value;
+
+            const filteredLogs = activityLogs.filter(log => {
+                const matchDev = (filterDev === 'ALL' || log.deviceName === filterDev);
+                const matchApp = (filterApp === 'ALL' || log.app === filterApp);
+                return matchDev && matchApp;
+            });
+
+            if (filteredLogs.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500 text-xs">Belum ada riwayat aktivitas untuk filter yang dipilih.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filteredLogs.slice(0, 20).map(log => `
+                <tr class="hover:bg-slate-800/40 transition">
+                    <td class="py-3 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">${log.timestamp}</td>
+                    <td class="py-3 px-4 font-semibold text-white whitespace-nowrap">${log.deviceName}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 border border-slate-700 ${log.textColor}">
+                            ${log.app}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4">
+                        <div class="text-slate-200 text-xs font-medium">${log.desc}</div>
+                        <div class="text-[11px] font-mono text-slate-500">${log.domain}</div>
+                    </td>
+                    <td class="py-3 px-4 text-right font-mono text-xs text-cyan-400 whitespace-nowrap">${log.speed}</td>
+                </tr>
+            `).join('');
+        }
+
+        // =========================================================================
+        // 7. KONTROL MODAL, TOAST & INTERAKSI PENGGUNA
+        // =========================================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                info: 'bg-slate-900 border-cyan-500/50 text-cyan-300',
+                success: 'bg-slate-900 border-emerald-500/50 text-emerald-300',
+                warning: 'bg-slate-900 border-rose-500/50 text-rose-300'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm ${colors[type]} transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<span>${message}</span>`;
+            
+            container.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function toggleSimulation() {
+            isSimulating = !isSimulating;
+            const text = document.getElementById('text-toggle-sim');
+            const statusText = document.getElementById('status-text');
+            if (isSimulating) {
+                text.textContent = 'Pause';
+                statusText.textContent = 'LIVE';
+                showToast('Pemantauan arus data real-time dilanjutkan.', 'success');
+            } else {
+                text.textContent = 'Lanjut';
+                statusText.textContent = 'DIJEDA';
+                showToast('Pemantauan arus data dijeda sementara.', 'info');
+            }
+        }
+
+        function toggleBlockDevice(deviceId) {
+            const dev = connectedDevices.find(d => d.id === deviceId);
+            if (!dev) return;
+            dev.blocked = !dev.blocked;
+            if (dev.blocked) {
+                dev.currentDownMbps = 0;
+                dev.currentUpMbps = 0;
+                showToast(`Koneksi internet untuk ${dev.name} diblokir.`, 'warning');
+            } else {
+                showToast(`Akses internet untuk ${dev.name} dipulihkan.`, 'success');
+            }
+            renderDevices();
+            updateSummaryCards(
+                connectedDevices.reduce((acc, d) => acc + d.currentDownMbps, 0),
+                connectedDevices.reduce((acc, d) => acc + d.currentUpMbps, 0)
+            );
+        }
+
+        function openDeviceDetail(deviceId) {
+            const dev = connectedDevices.find(d => d.id === deviceId);
+            if (!dev) return;
+
+            const profile = APP_PROFILES[dev.currentAppIndex];
+            const act = profile.activities[dev.currentActivityIndex];
+
+            document.getElementById('detail-name').textContent = dev.name;
+            document.getElementById('detail-ip-mac').textContent = `${dev.ip} • ${dev.mac}`;
+            document.getElementById('detail-connected-at').textContent = dev.connectedAtText;
+            document.getElementById('detail-duration').textContent = formatDurasi(dev.connectedTimestamp);
+            document.getElementById('detail-down').textContent = formatDataSize(dev.totalDownMB);
+            document.getElementById('detail-up').textContent = formatDataSize(dev.totalUpMB);
+
+            document.getElementById('detail-current-app').textContent = dev.blocked 
+                ? "DIBLOKIR — Tidak ada lalu lintas data" 
+                : `${profile.app} — ${act.desc}`;
+            document.getElementById('detail-current-domain').textContent = dev.blocked 
+                ? "Firewall Rule: DROP ALL" 
+                : `Domain tujuan: ${act.domain}`;
+
+            const historyList = document.getElementById('detail-history-list');
+            historyList.innerHTML = dev.history.map(item => `
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3 flex items-start justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-bold text-white">${item.app} <span class="font-normal text-slate-400">— ${item.desc}</span></p>
+                        <p class="text-[11px] font-mono text-slate-500 mt-0.5">${item.domain}</p>
+                    </div>
+                    <span class="text-[10px] font-mono text-cyan-400 shrink-0">${item.time.split(', ')[1]}</span>
+                </div>
+            `).join('');
+
+            openModal('modal-device-detail');
+        }
+
+        function openAddDeviceModal() { openModal('modal-add-device'); }
+        function openApkGuideModal() { openModal('modal-apk-guide'); }
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function switchGuideTab(tabId) {
+            document.querySelectorAll('.guide-tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(tabId).classList.remove('hidden');
+
+            document.querySelectorAll('.guide-tab-btn').forEach(btn => {
+                btn.classList.remove('border-cyan-400', 'text-cyan-400');
+                btn.classList.add('border-transparent', 'text-slate-400');
+            });
+            const activeBtn = document.getElementById('btn-' + tabId);
+            activeBtn.classList.add('border-cyan-400', 'text-cyan-400');
+            activeBtn.classList.remove('border-transparent', 'text-slate-400');
+        }
+
+        function copyCodeBlock(elementId) {
+            const text = document.getElementById(elementId).innerText;
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast('Kode berhasil disalin ke clipboard!', 'success');
+        }
+
+        function handleAddDevice(e) {
+            e.preventDefault();
+            const name = document.getElementById('input-device-name').value.trim();
+            const type = document.getElementById('input-device-type').value;
+            const appIndex = parseInt(document.getElementById('input-device-app').value, 10);
+            if (!name) return;
+
+            const now = new Date();
+            const formattedTime = formatWaktuIndonesia(now);
+            const randomOctet = Math.floor(Math.random() * 120) + 125;
+            const hex = () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0').toUpperCase();
+            const randomMac = `${hex()}:${hex()}:${hex()}:${hex()}:${hex()}:${hex()}`;
+
+            const profile = APP_PROFILES[appIndex];
+            const act = profile.activities[0];
+
+            const newDevice = {
+                id: `dev-${Date.now()}`,
+                name: name,
+                type: type,
+                ip: `192.168.43.${randomOctet}`,
+                mac: randomMac,
+                connectedTimestamp: now.getTime(),
+                connectedAtText: formattedTime,
+                blocked: false,
+                currentAppIndex: appIndex,
+                currentActivityIndex: 0,
+                currentDownMbps: act.downRange[0],
+                currentUpMbps: act.upRange[0],
+                totalDownMB: 1.5,
+                totalUpMB: 0.3,
+                history: [{ time: formattedTime, app: profile.app, desc: act.desc, domain: act.domain }]
+            };
+
+            connectedDevices.unshift(newDevice);
+            activityLogs.unshift({
+                id: `log-new-${Date.now()}`,
+                timestamp: formattedTime,
+                deviceName: newDevice.name,
+                app: profile.app,
+                textColor: profile.textColor,
+                desc: `Perangkat baru tertaut & membuka ${profile.app} (${act.desc})`,
+                domain: act.domain,
+                speed: `${act.downRange[0].toFixed(1)} Mbps`
+            });
+
+            document.getElementById('input-device-name').value = '';
+            closeModal('modal-add-device');
+            updateFilterDropdowns();
+            renderDevices();
+            renderLogs();
+            showToast(`Perangkat "${name}" berhasil tertaut ke hotspot!`, 'success');
+        }
+
+        function clearLogs() {
+            activityLogs = [];
+            renderLogs();
+            showToast('Riwayat log aktivitas dibersihkan.', 'info');
+        }
+
+        // =========================================================================
+        // 8. INISIALISASI SAAT HALAMAN DIMUAT
+        // =========================================================================
+        window.onload = function () {
+            seedInitialLogs();
+            resizeTrafficCanvas();
+            updateFilterDropdowns();
+            renderDevices();
+            renderLogs();
+            setInterval(runSimulationTick, 2000);
+        };
+    </script>
+</body>
+</html>
