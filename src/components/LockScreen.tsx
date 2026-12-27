@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { FactionEmblem, MechaCloseIcon, TransformerFaction } from './TransformerIcons';
 
 interface LockScreenProps {
   visible: boolean;
   savedPin: string;
+  faction: TransformerFaction;
   onUnlock: () => void;
 }
 
-export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, onUnlock }) => {
+export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, faction, onUnlock }) => {
   const [pinInput, setPinInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -113,52 +115,80 @@ export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, onUnl
   return (
     <div
       id="lock-screen"
-      className="fixed inset-0 z-50 bg-[#050811]/98 backdrop-blur-xl flex flex-col items-center justify-center p-5 transition-opacity duration-300"
+      className="fixed inset-0 z-50 bg-[var(--tf-bg)]/88 backdrop-blur-md flex flex-col items-center justify-center p-5 tf-hex-backdrop"
     >
-      <div className="max-w-sm w-full flex flex-col items-center text-center">
-        {/* Ikon Perisai Kunci */}
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 flex items-center justify-center mb-4 shadow-lg shadow-cyan-500/10">
-          <svg className="w-8 h-8 text-cyan-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+      <div className="tf-panel tf-scan-bar max-w-sm w-full px-6 py-7 flex flex-col items-center text-center">
+        {/* Emblem Faksi Transformers dengan cincin energi berputar */}
+        <div className="relative w-24 h-24 flex items-center justify-center mb-4">
+          <svg
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full tf-ring-spin text-[var(--tf-secondary)] opacity-60"
+            aria-hidden="true"
+          >
+            <polygon
+              points="50,4 90,27 90,73 50,96 10,73 10,27"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+              strokeDasharray="10 6"
             />
           </svg>
+          <svg
+            viewBox="0 0 100 100"
+            className="absolute inset-2.5 w-[calc(100%-20px)] h-[calc(100%-20px)] tf-ring-spin-rev text-[var(--tf-primary)] opacity-75"
+            aria-hidden="true"
+          >
+            <polygon
+              points="50,6 88,28 88,72 50,94 12,72 12,28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeDasharray="24 10"
+            />
+          </svg>
+          <div className="tf-hex w-16 h-16 tf-bg-primary-soft border border-[var(--tf-primary-border)] flex items-center justify-center tf-emblem-float shadow-lg">
+            <FactionEmblem faction={faction} className="w-10 h-10 text-[var(--tf-primary)]" />
+          </div>
         </div>
 
-        <h1 className="text-xl font-bold text-white tracking-tight">NetPulse Hotspot Terkunci</h1>
-        <p className="text-xs text-slate-400 mt-1">Masukkan 6-digit Passcode untuk memantau jaringan</p>
+        <h1 className="font-display text-2xl font-bold text-white tracking-wider">
+          HOSTPOT<span className="text-[var(--tf-secondary)]">+</span>
+        </h1>
+        <p className="text-xs text-slate-300 mt-1">
+          Masukkan Passcode 6-digit untuk membuka panel pemantauan
+        </p>
 
-        {/* Indikator 6 Titik PIN */}
+        {/* Indikator 6 Inti Energon Diamond */}
         <div
           key={shakeKey}
-          className={`flex items-center justify-center gap-3.5 my-6 ${shakeKey > 0 ? 'animate-shake' : ''}`}
+          className={`flex items-center justify-center gap-3 my-6 ${shakeKey > 0 ? 'animate-shake' : ''}`}
         >
           {Array.from({ length: 6 }).map((_, idx) => {
             const filled = idx < pinInput.length;
             return (
               <span
                 key={idx}
-                className={`w-3.5 h-3.5 rounded-full border-2 transition-all duration-150 ${
-                  filled ? 'bg-cyan-400 border-cyan-400 scale-110' : 'border-slate-600'
+                className={`tf-diamond w-4 h-4 transition-all duration-150 ${
+                  filled
+                    ? 'bg-[var(--tf-secondary)] scale-110 shadow-[0_0_12px_var(--tf-secondary)]'
+                    : 'bg-slate-800/90 border border-slate-600/80'
                 }`}
               />
             );
           })}
         </div>
 
-        {/* Pesan Error / Cooldown Anti-Brute Force */}
-        <div className="min-h-[20px] text-xs font-medium text-rose-400 mb-3">{errorMsg}</div>
+        {/* Pesan Error / Cooldown */}
+        <div className="min-h-[20px] text-xs font-semibold text-rose-400 mb-3">{errorMsg}</div>
 
-        {/* Numpad 6-Digit Responsif */}
-        <div className="grid grid-cols-3 gap-3.5 w-full max-w-[270px]">
+        {/* Numpad Cybertronian 6-Digit */}
+        <div className="grid grid-cols-3 gap-2.5 w-full max-w-[268px]">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
               key={digit}
               type="button"
               onClick={() => pressDigit(digit)}
-              className="h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer"
+              className="tf-btn h-13 bg-slate-900/90 hover:bg-[var(--tf-secondary-soft)] border border-slate-700/80 hover:border-[var(--tf-secondary-border)] text-xl font-display font-bold text-white cursor-pointer tabular-nums"
             >
               {digit}
             </button>
@@ -166,41 +196,36 @@ export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, onUnl
           <button
             type="button"
             onClick={clearInput}
-            className="h-14 rounded-2xl bg-slate-900/50 hover:bg-slate-800 active:scale-95 border border-slate-800/70 text-xs font-semibold text-slate-400 transition cursor-pointer"
+            className="tf-btn h-13 bg-slate-900/60 hover:bg-[var(--tf-primary-soft)] border border-slate-800 hover:border-[var(--tf-primary-border)] text-xs font-display font-semibold text-slate-300 cursor-pointer"
           >
-            RESET
+            Reset
           </button>
           <button
             type="button"
             onClick={() => pressDigit('0')}
-            className="h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-xl font-mono font-semibold text-white transition cursor-pointer"
+            className="tf-btn h-13 bg-slate-900/90 hover:bg-[var(--tf-secondary-soft)] border border-slate-700/80 hover:border-[var(--tf-secondary-border)] text-xl font-display font-bold text-white cursor-pointer tabular-nums"
           >
             0
           </button>
           <button
             type="button"
             onClick={deleteDigit}
-            className="h-14 rounded-2xl bg-slate-900/50 hover:bg-slate-800 active:scale-95 border border-slate-800/70 flex items-center justify-center text-slate-300 transition cursor-pointer"
-            aria-label="Hapus"
+            className="tf-btn h-13 bg-slate-900/60 hover:bg-[var(--tf-primary-soft)] border border-slate-800 hover:border-[var(--tf-primary-border)] flex items-center justify-center text-slate-300 cursor-pointer"
+            aria-label="Hapus digit"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z"
-              />
-            </svg>
+            <MechaCloseIcon className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Petunjuk PIN Default & Info Auto-Lock */}
-        <div className="mt-6 pt-4 border-t border-slate-800/80 w-full text-[11px] text-slate-500 space-y-1">
+        {/* Info Passcode Default & Auto-Lock */}
+        <div className="mt-6 pt-4 border-t border-slate-700/60 w-full text-xs text-slate-400 space-y-1">
           <p>
-            Passcode Default: <span className="font-mono text-cyan-400 font-semibold">123456</span> (dapat diubah di menu Pengaturan)
+            Passcode awal:{' '}
+            <span className="font-mono text-[var(--tf-secondary)] font-semibold tabular-nums">123456</span>
+            {' · '}dapat diubah di pengaturan
           </p>
-          <p className="flex items-center justify-center gap-1.5 text-emerald-400/80">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>Auto-Lock Aktif (Terkunci otomatis saat keluar aplikasi)</span>
+          <p className="text-[11px] text-[var(--tf-gold)] font-medium">
+            Auto-Lock aktif saat keluar aplikasi
           </p>
         </div>
       </div>

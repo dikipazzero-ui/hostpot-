@@ -52,7 +52,7 @@ public class HotspotMonitorService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "NetPulse Hotspot Monitor",
+                    "HOSTPOT+",
                     NotificationManager.IMPORTANCE_LOW
             );
             NotificationManager manager = getSystemService(NotificationManager.class);
@@ -69,7 +69,7 @@ public class HotspotMonitorService extends Service {
                 : null;
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("NetPulse Hotspot Monitor")
+                .setContentTitle("HOSTPOT+")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(contentIntent)

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { hasNativeBridge } from '../services/hotspotBridge';
+import { MechaCloseIcon, MechaShieldIcon } from './TransformerIcons';
 
 const JAVA_CODE = `package com.netpulse.hotspot;
 
@@ -19,8 +20,8 @@ public class AntiForceStopAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
 
-            // Cek apakah halaman App Info yang terbuka adalah milik NetPulse Hotspot
-            List<AccessibilityNodeInfo> appTitle = root.findAccessibilityNodeInfosByText("NetPulse Hotspot");
+            // Cek apakah halaman App Info yang terbuka adalah milik HOSTPOT+
+            List<AccessibilityNodeInfo> appTitle = root.findAccessibilityNodeInfosByText("HOSTPOT+");
             if (appTitle != null && !appTitle.isEmpty()) {
                 // Otomatis tekan tombol BACK agar tombol Force Stop / Uninstall tidak bisa diklik!
                 performGlobalAction(GLOBAL_ACTION_BACK);
@@ -97,48 +98,45 @@ export const AntiForceStopModal: React.FC<AntiForceStopModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="bg-cyber-card border border-slate-700 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-900/80 shrink-0">
-          <div className="flex items-center gap-3">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+      <div className="tf-panel max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
+        <div className="tf-corner-line flex items-center justify-between px-5 py-4 bg-slate-950/75 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+              className={`tf-hex w-10 h-10 flex items-center justify-center border shrink-0 ${
                 guardEnabled
-                  ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  ? 'tf-bg-secondary-soft text-[var(--tf-secondary)]'
+                  : 'tf-bg-primary-soft text-[var(--tf-primary)]'
               }`}
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
-                />
-              </svg>
+              <MechaShieldIcon className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-bold text-white text-base">AntiForceStopAccessibilityService</h3>
-              <p className="text-[11px] font-mono text-slate-400">
-                com.netpulse.hotspot • BIND_ACCESSIBILITY_SERVICE
+            <div className="min-w-0">
+              <h3 className="font-display font-bold text-white text-base truncate">
+                AntiForceStopAccessibilityService
+              </h3>
+              <p className="text-[11px] font-mono text-slate-400 truncate">
+                com.netpulse.hotspot · BIND_ACCESSIBILITY_SERVICE
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+            className="tf-btn w-8 h-8 bg-slate-900 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Tutup"
           >
-            ✕
+            <MechaCloseIcon className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex border-b border-slate-800 bg-slate-900/40 px-4 gap-2 shrink-0">
+        <div className="flex border-b border-slate-800/80 bg-slate-950/50 px-4 gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTab('status')}
-            className={`py-2.5 px-3 text-xs font-semibold border-b-2 cursor-pointer transition-colors ${
+            className={`py-2.5 px-3 text-xs font-display font-semibold border-b-2 cursor-pointer transition-colors ${
               tab === 'status'
-                ? 'border-purple-400 text-purple-300'
+                ? 'border-[var(--tf-primary)] text-[var(--tf-primary)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -147,9 +145,9 @@ export const AntiForceStopModal: React.FC<AntiForceStopModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('code')}
-            className={`py-2.5 px-3 text-xs font-semibold border-b-2 cursor-pointer transition-colors ${
+            className={`py-2.5 px-3 text-xs font-display font-semibold border-b-2 cursor-pointer transition-colors ${
               tab === 'code'
-                ? 'border-purple-400 text-purple-300'
+                ? 'border-[var(--tf-primary)] text-[var(--tf-primary)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -160,75 +158,79 @@ export const AntiForceStopModal: React.FC<AntiForceStopModalProps> = ({
         <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
           {tab === 'status' ? (
             <div className="space-y-4">
-              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Lingkungan Saat Ini:</span>
-                  <span className="font-semibold text-white">
+              <div className="tf-panel-sm p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Lingkungan saat ini</span>
+                  <span className="font-semibold text-white text-right">
                     {isNative ? 'Android APK (Native Bridge Aktif)' : 'Browser Web (Belum dibungkus APK)'}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Status Accessibility Guard:</span>
-                  <span className={guardEnabled ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
-                    {guardEnabled ? 'Aktif' : 'Menunggu Aktivasi di Android'}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Status Accessibility Guard</span>
+                  <span className={guardEnabled ? 'text-emerald-400 font-semibold' : 'text-[var(--tf-gold)] font-semibold'}>
+                    {guardEnabled ? 'Aktif' : 'Menunggu aktivasi di Android'}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Target Paket:</span>
-                  <span className="font-mono text-purple-300">com.android.settings</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Target paket</span>
+                  <span className="font-mono text-[var(--tf-secondary)]">com.android.settings</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Tindakan Otomatis:</span>
-                  <span className="font-mono text-slate-200">GLOBAL_ACTION_BACK</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Tindakan otomatis</span>
+                  <span className="font-mono text-slate-100">GLOBAL_ACTION_BACK</span>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={handleOpenSettings}
-                className="w-full py-2.5 rounded-xl text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/35 text-purple-200 border border-purple-500/40 transition cursor-pointer"
+                className="tf-btn w-full py-2.5 text-xs font-display font-bold tf-bg-primary-soft text-white border hover:brightness-125 cursor-pointer"
               >
                 Buka Pengaturan Aksesibilitas Android
               </button>
 
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                File asli sudah tersimpan di <code className="font-mono text-slate-200">android/app/src/main/java/com/netpulse/hotspot/AntiForceStopAccessibilityService.java</code> dan terdaftar di <code className="font-mono text-slate-200">AndroidManifest.xml</code>.
+              <p className="text-xs text-slate-400 leading-relaxed">
+                File asli sudah tersimpan di{' '}
+                <code className="font-mono text-slate-200">
+                  android/app/src/main/java/com/netpulse/hotspot/AntiForceStopAccessibilityService.java
+                </code>{' '}
+                dan terdaftar di <code className="font-mono text-slate-200">AndroidManifest.xml</code>.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs text-purple-300">
+                  <span className="font-mono text-xs text-[var(--tf-primary)]">
                     AntiForceStopAccessibilityService.java
                   </span>
                   <button
                     type="button"
                     onClick={() => copyText(JAVA_CODE, 'Kode Java')}
-                    className="text-[11px] text-cyan-400 hover:underline cursor-pointer shrink-0 ml-2"
+                    className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer shrink-0 ml-2"
                   >
                     Salin
                   </button>
                 </div>
-                <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-purple-300 overflow-x-auto">
+                <pre className="tf-panel-sm p-3 font-mono text-[11px] text-slate-200 overflow-x-auto">
                   {JAVA_CODE}
                 </pre>
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs text-cyan-300">
+                  <span className="font-mono text-xs text-[var(--tf-secondary)]">
                     accessibility_service_config.xml
                   </span>
                   <button
                     type="button"
                     onClick={() => copyText(XML_CONFIG_CODE, 'XML Config')}
-                    className="text-[11px] text-cyan-400 hover:underline cursor-pointer shrink-0 ml-2"
+                    className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer shrink-0 ml-2"
                   >
                     Salin
                   </button>
                 </div>
-                <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-cyan-300 overflow-x-auto">
+                <pre className="tf-panel-sm p-3 font-mono text-[11px] text-[var(--tf-secondary)] overflow-x-auto">
                   {XML_CONFIG_CODE}
                 </pre>
               </div>
@@ -239,12 +241,12 @@ export const AntiForceStopModal: React.FC<AntiForceStopModalProps> = ({
                   <button
                     type="button"
                     onClick={() => copyText(MANIFEST_SNIPPET, 'Manifest Snippet')}
-                    className="text-[11px] text-cyan-400 hover:underline cursor-pointer shrink-0 ml-2"
+                    className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer shrink-0 ml-2"
                   >
                     Salin
                   </button>
                 </div>
-                <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto">
+                <pre className="tf-panel-sm p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto">
                   {MANIFEST_SNIPPET}
                 </pre>
               </div>
@@ -252,11 +254,11 @@ export const AntiForceStopModal: React.FC<AntiForceStopModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-900/60 flex justify-end shrink-0">
+        <div className="px-5 py-3.5 border-t border-slate-800/80 bg-slate-950/60 flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-bold bg-purple-500 text-white hover:bg-purple-400 transition cursor-pointer"
+            className="tf-btn px-4 py-2 text-xs font-display font-bold bg-[var(--tf-primary)] text-white hover:brightness-110 cursor-pointer"
           >
             Tutup
           </button>

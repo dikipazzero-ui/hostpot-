@@ -79,4 +79,4 @@ if (!xml.includes('.HotspotAutoStartReceiver')) {
 }
 
 fs.writeFileSync(manifestPath, xml, 'utf8');
-console.log('Successfully merged NetPulse permissions and services into AndroidManifest.xml');
+console.log('Successfully merged HOSTPOT+ permissions and services into AndroidManifest.xml');

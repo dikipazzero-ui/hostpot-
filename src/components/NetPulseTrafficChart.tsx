@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
+import { TransformerFaction } from './TransformerIcons';
 
 interface NetPulseTrafficChartProps {
   labels: string[];
   downData: number[];
   upData: number[];
+  faction: TransformerFaction;
   maxDataPoints?: number;
 }
 
@@ -11,6 +13,7 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
   labels,
   downData,
   upData,
+  faction,
   maxDataPoints = 26,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -34,23 +37,29 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
       const width = rect.width;
       const height = rect.height;
 
+      const downStroke = faction === 'decepticon' ? '#e879f9' : '#00e5ff';
+      const downTop = faction === 'decepticon' ? 'rgba(232, 121, 249, 0.34)' : 'rgba(0, 229, 255, 0.34)';
+      const upStroke = faction === 'decepticon' ? '#38bdf8' : '#f59e0b';
+      const upTop = faction === 'decepticon' ? 'rgba(56, 189, 248, 0.25)' : 'rgba(245, 158, 11, 0.26)';
+      const gridColor = faction === 'decepticon' ? 'rgba(168, 85, 247, 0.16)' : 'rgba(0, 229, 255, 0.12)';
+
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
 
-      const padLeft = 46;
-      const padRight = 16;
-      const padTop = 18;
+      const padLeft = 48;
+      const padRight = 18;
+      const padTop = 20;
       const padBottom = 26;
       const plotW = width - padLeft - padRight;
       const plotH = height - padTop - padBottom;
 
       const maxVal = Math.max(40, ...downData, ...upData) * 1.15;
 
-      // Grid Horizontal & Label Y (Mbps)
-      ctx.strokeStyle = 'rgba(30, 41, 59, 0.75)';
+      // Grid Horizontal & Partikel Titik Grid
+      ctx.strokeStyle = gridColor;
       ctx.lineWidth = 1;
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#94a3b8';
       ctx.font = '10px "JetBrains Mono", monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
@@ -60,9 +69,11 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
         const y = padTop + (plotH / gridSteps) * i;
         const val = Math.round(maxVal * (1 - i / gridSteps));
         ctx.beginPath();
+        ctx.setLineDash([4, 6]);
         ctx.moveTo(padLeft, y);
         ctx.lineTo(width - padRight, y);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.fillText(`${val}M`, padLeft - 8, y);
       }
 
@@ -74,6 +85,21 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
         const x = padLeft + i * stepX;
         ctx.fillText(labels[i], x, height - padBottom + 8);
       }
+
+      const drawDiamondNode = (x: number, y: number, r: number, color: string) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+        ctx.fill();
+        ctx.restore();
+      };
 
       const drawSmoothSeries = (
         dataArr: number[],
@@ -107,6 +133,7 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
         ctx.fillStyle = grad;
         ctx.fill();
 
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
         for (let i = 0; i < points.length - 1; i++) {
@@ -117,16 +144,20 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
         ctx.lineTo(last.x, last.y);
         ctx.strokeStyle = strokeColor;
         ctx.lineWidth = 2.4;
+        ctx.shadowColor = strokeColor;
+        ctx.shadowBlur = 8;
         ctx.stroke();
+        ctx.restore();
 
-        ctx.beginPath();
-        ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
-        ctx.fillStyle = strokeColor;
-        ctx.fill();
+        // Particle trail diamond nodes along the line
+        for (let i = 0; i < points.length; i += 4) {
+          drawDiamondNode(points[i].x, points[i].y, 2.4, strokeColor);
+        }
+        drawDiamondNode(last.x, last.y, 4.8, strokeColor);
       };
 
-      drawSmoothSeries(downData, '#06b6d4', 'rgba(6, 182, 212, 0.32)', 'rgba(6, 182, 212, 0.0)');
-      drawSmoothSeries(upData, '#10b981', 'rgba(16, 185, 129, 0.25)', 'rgba(16, 185, 129, 0.0)');
+      drawSmoothSeries(downData, downStroke, downTop, 'rgba(0, 0, 0, 0)');
+      drawSmoothSeries(upData, upStroke, upTop, 'rgba(0, 0, 0, 0)');
 
       ctx.restore();
     };
@@ -143,12 +174,12 @@ export const NetPulseTrafficChart: React.FC<NetPulseTrafficChartProps> = ({
       observer.disconnect();
       window.removeEventListener('resize', draw);
     };
-  }, [labels, downData, upData, maxDataPoints]);
+  }, [labels, downData, upData, faction, maxDataPoints]);
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-52 sm:h-64 rounded-xl bg-slate-950/60 border border-slate-800/80 overflow-hidden"
+      className="tf-panel-sm relative w-full h-52 sm:h-64 overflow-hidden"
     >
       <canvas ref={canvasRef} className="block w-full h-full" />
     </div>

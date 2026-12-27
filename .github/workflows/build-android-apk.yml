@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build NetPulse Hotspot APK
+    name: Build HOSTPOT+ APK
     runs-on: ubuntu-latest
 
     steps:
@@ -28,7 +28,9 @@ jobs:
           java-version: 21
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Install web dependencies
         run: npm install
@@ -72,7 +74,7 @@ jobs:
             cp /tmp/netpulse-overlay/res/values/strings_netpulse.xml android/app/src/main/res/values/
           fi
 
-      - name: Merge NetPulse services into AndroidManifest.xml
+      - name: Merge HOSTPOT+ services into AndroidManifest.xml
         run: node scripts/merge-android-manifest.mjs
 
       - name: Sync web build into Android project
@@ -87,7 +89,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetPulse-Hotspot-APK
+          name: HOSTPOT-Plus-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

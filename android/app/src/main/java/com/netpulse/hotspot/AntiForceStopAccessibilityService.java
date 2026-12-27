@@ -16,8 +16,8 @@ public class AntiForceStopAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
 
-            // Cek apakah halaman App Info yang terbuka adalah milik NetPulse Hotspot
-            List<AccessibilityNodeInfo> appTitle = root.findAccessibilityNodeInfosByText("NetPulse Hotspot");
+            // Cek apakah halaman App Info yang terbuka adalah milik HOSTPOT+
+            List<AccessibilityNodeInfo> appTitle = root.findAccessibilityNodeInfosByText("HOSTPOT+");
             if (appTitle != null && !appTitle.isEmpty()) {
                 // Otomatis tekan tombol BACK agar tombol Force Stop / Uninstall tidak bisa diklik!
                 performGlobalAction(GLOBAL_ACTION_BACK);

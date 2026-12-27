@@ -1,5 +1,5 @@
 /**
- * NetPulse Termux Bridge Server (Data Asli Hotspot Android)
+ * HOSTPOT+ Termux Bridge Server (Data Asli Hotspot Android)
  * Jalankan di Termux (Android Root):
  *   pkg install nodejs tsu
  *   npm install express cors
@@ -147,5 +147,5 @@ app.post('/api/dns-event', (req, res) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`NetPulse Termux Bridge aktif di http://0.0.0.0:${PORT}`);
+  console.log(`HOSTPOT+ Termux Bridge aktif di http://0.0.0.0:${PORT}`);
 });

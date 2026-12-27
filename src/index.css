@@ -2,47 +2,295 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Chakra Petch', system-ui, sans-serif;
+  --font-sans: 'Rajdhani', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --color-cyber-bg: #070b14;
-  --color-cyber-card: #0f1623;
-  --color-cyber-cardHover: #162032;
-  --color-cyber-border: #1e293b;
-  --color-cyber-cyan: #06b6d4;
+  --color-cyber-bg: #05070e;
+  --color-cyber-card: #0b101d;
+  --color-cyber-cardHover: #121a2d;
+  --color-cyber-border: #1e2940;
+  --color-cyber-cyan: #00e5ff;
   --color-cyber-emerald: #10b981;
   --color-cyber-amber: #f59e0b;
-  --color-cyber-rose: #f43f5e;
-  --color-cyber-purple: #8b5cf6;
+  --color-cyber-rose: #ef4444;
+  --color-cyber-purple: #a855f7;
 }
 
-/* Kustomisasi Scrollbar */
+/* ==========================================================================
+   CYBERTRONIAN FACTION VARIABLES (Autobot / Decepticon)
+   ========================================================================== */
+:root,
+[data-faction='autobot'] {
+  --tf-bg: #05070e;
+  --tf-surface: rgba(11, 16, 29, 0.78);
+  --tf-surface-solid: #0b101d;
+  --tf-surface-hover: rgba(19, 27, 46, 0.88);
+  --tf-primary: #ef4444;
+  --tf-primary-soft: rgba(239, 68, 68, 0.14);
+  --tf-primary-border: rgba(239, 68, 68, 0.42);
+  --tf-secondary: #00e5ff;
+  --tf-secondary-soft: rgba(0, 229, 255, 0.12);
+  --tf-secondary-border: rgba(0, 229, 255, 0.36);
+  --tf-gold: #f59e0b;
+  --tf-gold-soft: rgba(245, 158, 11, 0.14);
+  --tf-glow: rgba(0, 229, 255, 0.16);
+  --tf-accent-glow: rgba(239, 68, 68, 0.22);
+  --tf-grid-line: rgba(0, 229, 255, 0.045);
+  --tf-spark-1: #00e5ff;
+  --tf-spark-2: #ef4444;
+  --tf-spark-3: #f59e0b;
+  --tf-chart-down: #00e5ff;
+  --tf-chart-down-fill: rgba(0, 229, 255, 0.34);
+  --tf-chart-up: #f59e0b;
+  --tf-chart-up-fill: rgba(245, 158, 11, 0.24);
+}
+
+[data-faction='decepticon'] {
+  --tf-bg: #07050f;
+  --tf-surface: rgba(14, 10, 26, 0.8);
+  --tf-surface-solid: #0e0a1a;
+  --tf-surface-hover: rgba(24, 17, 44, 0.9);
+  --tf-primary: #a855f7;
+  --tf-primary-soft: rgba(168, 85, 247, 0.16);
+  --tf-primary-border: rgba(168, 85, 247, 0.45);
+  --tf-secondary: #e879f9;
+  --tf-secondary-soft: rgba(232, 121, 249, 0.12);
+  --tf-secondary-border: rgba(232, 121, 249, 0.36);
+  --tf-gold: #38bdf8;
+  --tf-gold-soft: rgba(56, 189, 248, 0.14);
+  --tf-glow: rgba(168, 85, 247, 0.22);
+  --tf-accent-glow: rgba(232, 121, 249, 0.22);
+  --tf-grid-line: rgba(168, 85, 247, 0.055);
+  --tf-spark-1: #a855f7;
+  --tf-spark-2: #e879f9;
+  --tf-spark-3: #38bdf8;
+  --tf-chart-down: #e879f9;
+  --tf-chart-down-fill: rgba(232, 121, 249, 0.32);
+  --tf-chart-up: #38bdf8;
+  --tf-chart-up-fill: rgba(56, 189, 248, 0.25);
+}
+
+html,
+body {
+  background-color: var(--tf-bg);
+  font-family: var(--font-sans);
+}
+
+/* Scrollbar mecha */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #070b14;
+  background: var(--tf-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 9999px;
+  background: var(--tf-primary-border);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--tf-secondary);
 }
 
-/* Animasi Pulse Live */
+/* Font helpers */
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Cybertronian subtle hex/grid backdrop */
+.tf-hex-backdrop {
+  background-image:
+    linear-gradient(to right, var(--tf-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--tf-grid-line) 1px, transparent 1px),
+    radial-gradient(circle at 18% 12%, var(--tf-accent-glow), transparent 40%),
+    radial-gradient(circle at 82% 88%, var(--tf-glow), transparent 42%);
+  background-size: 38px 38px, 38px 38px, 100% 100%, 100% 100%;
+}
+
+/* ==========================================================================
+   CHAMFERED ARMOR PARTITIONS & PARTICLE SHIMMER
+   ========================================================================== */
+.tf-panel {
+  position: relative;
+  background: linear-gradient(155deg, rgba(16, 22, 38, 0.84) 0%, var(--tf-surface) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 0 28px -12px var(--tf-glow);
+}
+
+.tf-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent, var(--tf-secondary), transparent) top / 60% 1.5px no-repeat,
+    linear-gradient(90deg, transparent, var(--tf-primary), transparent) bottom / 48% 1.5px no-repeat,
+    radial-gradient(circle at 12% 14%, var(--tf-secondary-soft), transparent 28%),
+    radial-gradient(circle at 92% 90%, var(--tf-primary-soft), transparent 30%);
+  opacity: 0.72;
+}
+
+.tf-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.22) 1px, transparent 1.2px),
+    radial-gradient(circle, var(--tf-spark-1) 0.9px, transparent 1.3px);
+  background-size: 32px 32px, 54px 54px;
+  background-position: 0 0, 14px 18px;
+  opacity: 0.22;
+}
+
+.tf-panel-hover {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.tf-panel-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--tf-secondary-border);
+  background: linear-gradient(155deg, rgba(23, 33, 56, 0.9) 0%, var(--tf-surface-hover) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 30px -12px var(--tf-glow);
+}
+
+.tf-panel-sm {
+  position: relative;
+  background: rgba(9, 13, 24, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  clip-path: polygon(
+    9px 0,
+    calc(100% - 9px) 0,
+    100% 9px,
+    100% calc(100% - 9px),
+    calc(100% - 9px) 100%,
+    9px 100%,
+    0 calc(100% - 9px),
+    0 9px
+  );
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.14) 0.8px, transparent 1.1px);
+  background-size: 22px 22px;
+}
+
+.tf-btn {
+  position: relative;
+  clip-path: polygon(
+    7px 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%,
+    0 7px
+  );
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.tf-btn:active {
+  transform: scale(0.96);
+}
+
+.tf-input {
+  clip-path: polygon(
+    7px 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%,
+    0 7px
+  );
+  background: rgba(7, 10, 19, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.tf-input:focus {
+  border-color: var(--tf-secondary);
+  box-shadow: 0 0 0 1px var(--tf-secondary-border);
+}
+
+.tf-hex {
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+}
+
+.tf-diamond {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+/* Faction-reactive accent utilities */
+.tf-text-primary {
+  color: var(--tf-primary);
+}
+
+.tf-text-secondary {
+  color: var(--tf-secondary);
+}
+
+.tf-text-gold {
+  color: var(--tf-gold);
+}
+
+.tf-bg-primary-soft {
+  background-color: var(--tf-primary-soft);
+  border-color: var(--tf-primary-border);
+}
+
+.tf-bg-secondary-soft {
+  background-color: var(--tf-secondary-soft);
+  border-color: var(--tf-secondary-border);
+}
+
+/* Corner particle brackets for hero / modal headers */
+.tf-corner-line {
+  position: relative;
+}
+
+.tf-corner-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--tf-primary) 22%,
+    var(--tf-secondary) 50%,
+    var(--tf-gold) 78%,
+    transparent
+  );
+  opacity: 0.7;
+}
+
+/* Animations */
 @keyframes pulse-ring {
   0% {
     transform: scale(0.8);
-    opacity: 0.85;
+    opacity: 0.9;
   }
   100% {
-    transform: scale(2.3);
+    transform: scale(2.4);
     opacity: 0;
   }
 }
@@ -51,9 +299,76 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 9999px;
   background-color: inherit;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
   animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes tf-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tf-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes tf-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes tf-scan {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(220%);
+    opacity: 0;
+  }
+}
+
+.tf-ring-spin {
+  animation: tf-spin-slow 24s linear infinite;
+}
+
+.tf-ring-spin-rev {
+  animation: tf-spin-reverse 18s linear infinite;
+}
+
+.tf-emblem-float {
+  animation: tf-float 4s ease-in-out infinite;
+}
+
+.tf-scan-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  pointer-events: none;
+  animation: tf-scan 6s linear infinite;
 }
 
 /* Animasi Shake saat PIN salah */
@@ -73,13 +388,28 @@
   animation: shake 0.35s ease-in-out;
 }
 
-/* Efek Glow */
+/* Glow presets */
 .glow-cyan {
-  box-shadow: 0 0 24px rgba(6, 182, 212, 0.12);
+  box-shadow: 0 0 26px -6px var(--tf-glow);
 }
 
 .glow-emerald {
-  box-shadow: 0 0 24px rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 26px -6px rgba(245, 158, 11, 0.2);
+}
+
+.glow-prime {
+  box-shadow: 0 0 28px -6px var(--tf-accent-glow);
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .tf-ring-spin,
+  .tf-ring-spin-rev,
+  .tf-emblem-float,
+  .tf-scan-bar::after,
+  .live-dot::before {
+    animation: none !important;
+  }
 }
 
 /* Mencegah highlight tap biru di Android WebView */

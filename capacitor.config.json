@@ -1,6 +1,6 @@
 {
   "appId": "com.netpulse.hotspot",
-  "appName": "NetPulse Hotspot",
+  "appName": "HOSTPOT+",
   "webDir": "dist",
   "server": {
     "androidScheme": "http",

@@ -11,7 +11,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="NetPulse Hotspot"
+        android:label="HOSTPOT+"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">
 

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   NetPulseDevice,
-  NetPulseDeviceType,
   NetPulseLog,
   formatDataSize,
   formatDurasi,
@@ -24,12 +23,33 @@ import {
 } from './components/NetPulseModals';
 import { AntiForceStopModal } from './components/AntiForceStopModal';
 import { HotspotAutoStartModal } from './components/HotspotAutoStartModal';
+import { ParticleField } from './components/ParticleField';
+import {
+  AutobotEmblem,
+  DecepticonEmblem,
+  EnergonArrowDown,
+  EnergonArrowUp,
+  FactionEmblem,
+  MatrixCoreIcon,
+  MechaChipIcon,
+  MechaGraphIcon,
+  MechaKeyIcon,
+  MechaLockIcon,
+  MechaLogIcon,
+  MechaRadarIcon,
+  MechaSearchIcon,
+  MechaShieldIcon,
+  MechaSparkIcon,
+  MechaUnitIcon,
+  TransformerFaction,
+} from './components/TransformerIcons';
 
 const STORAGE_PIN_KEY = 'netpulse_security_pin';
 const STORAGE_AUTOLOCK_KEY = 'netpulse_autolock_enabled';
 const STORAGE_AUTOSTART_KEY = 'netpulse_autostart_enabled';
 const STORAGE_API_URL_KEY = 'netpulse_bridge_url';
 const STORAGE_POLL_MS_KEY = 'netpulse_poll_interval_ms';
+const STORAGE_FACTION_KEY = 'hostpot_tf_faction';
 const MAX_DATA_POINTS = 26;
 
 interface ToastItem {
@@ -38,41 +58,21 @@ interface ToastItem {
   type: 'info' | 'success' | 'warning';
 }
 
-function getDeviceTypeSvg(type: NetPulseDeviceType) {
-  if (type === 'laptop') {
-    return (
-      <svg className="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-        />
-      </svg>
-    );
-  }
-  if (type === 'iphone') {
-    return (
-      <svg className="w-5 h-5 text-slate-200" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M12 18h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"
-      />
-    </svg>
-  );
-}
-
 export default function App() {
+  // Transformers Faction Theme State (Autobot / Decepticon)
+  const [faction, setFaction] = useState<TransformerFaction>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_FACTION_KEY);
+      return saved === 'decepticon' ? 'decepticon' : 'autobot';
+    } catch {
+      return 'autobot';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-faction', faction);
+  }, [faction]);
+
   // Security Passcode State
   const [savedPin, setSavedPin] = useState<string>(() => {
     try {
@@ -169,6 +169,20 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3000);
   }, []);
+
+  const handleToggleFaction = () => {
+    const next: TransformerFaction = faction === 'autobot' ? 'decepticon' : 'autobot';
+    setFaction(next);
+    try {
+      localStorage.setItem(STORAGE_FACTION_KEY, next);
+    } catch {
+      // ignore
+    }
+    showToast(
+      next === 'autobot' ? 'Tema beralih ke Autobot.' : 'Tema beralih ke Decepticon.',
+      'info'
+    );
+  };
 
   const lockApplication = useCallback(
     (manual = false) => {
@@ -424,11 +438,18 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-cyber-bg text-slate-200 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden">
+    <div
+      data-faction={faction}
+      className="min-h-screen bg-[var(--tf-bg)] tf-hex-backdrop text-slate-100 font-sans antialiased selection:bg-cyan-500/30 selection:text-white overflow-x-hidden relative"
+    >
+      {/* PARTIKEL ENERGON CYBERTRONIAN DI SELURUH AKAR APLIKASI */}
+      <ParticleField faction={faction} enabled />
+
       {/* 0. LAYAR KUNCI PASSCODE */}
       <LockScreen
         visible={isAppLocked}
         savedPin={savedPin}
+        faction={faction}
         onUnlock={() => {
           setIsAppLocked(false);
           showToast('Akses dibuka.', 'success');
@@ -440,15 +461,16 @@ export default function App() {
         {toasts.map((toast) => {
           const colorCls =
             toast.type === 'success'
-              ? 'bg-slate-900 border-emerald-500/50 text-emerald-300'
+              ? 'border-emerald-400/60 text-emerald-200'
               : toast.type === 'warning'
-                ? 'bg-slate-900 border-rose-500/50 text-rose-300'
-                : 'bg-slate-900 border-cyan-500/50 text-cyan-300';
+                ? 'border-rose-400/60 text-rose-200'
+                : 'border-[var(--tf-secondary-border)] text-slate-100';
           return (
             <div
               key={toast.id}
-              className={`pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm ${colorCls} transition-all duration-300`}
+              className={`tf-panel-sm pointer-events-auto flex items-center gap-2.5 px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl ${colorCls}`}
             >
+              <FactionEmblem faction={faction} className="w-4 h-4 text-[var(--tf-primary)] shrink-0" />
               <span>{toast.message}</span>
             </div>
           );
@@ -456,39 +478,35 @@ export default function App() {
       </div>
 
       {/* 1. HEADER / NAVBAR */}
-      <header className="sticky top-0 z-30 bg-cyber-bg/90 backdrop-blur-md border-b border-cyber-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <header className="sticky top-0 z-30 bg-[var(--tf-bg)]/85 backdrop-blur-lg tf-corner-line">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            {/* Logo & Status Hotspot + Guard */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.14 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"
-                    />
-                  </svg>
+            {/* Logo Transformers & Info Hotspot */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
+                  <div className="tf-hex w-11 h-11 tf-bg-primary-soft border border-[var(--tf-primary-border)] flex items-center justify-center glow-prime">
+                    <FactionEmblem faction={faction} className="w-7 h-7 text-[var(--tf-primary)]" />
+                  </div>
                 </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-white">
-                      NetPulse <span className="text-cyan-400">Hotspot</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider text-white whitespace-nowrap">
+                      HOSTPOT<span className="text-[var(--tf-secondary)]">+</span>
                     </h1>
                     <button
                       type="button"
                       onClick={() => setShowBridgeModal(true)}
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition ${
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition whitespace-nowrap ${
                         bridgeConnected && hotspotEnabled
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                          ? 'text-emerald-300'
                           : bridgeConnected
-                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
-                            : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                            ? 'text-amber-300'
+                            : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       <span
-                        className={`relative w-2 h-2 rounded-full ${
+                        className={`relative w-2 h-2 tf-diamond inline-block ${
                           bridgeConnected && hotspotEnabled && isMonitoring
                             ? 'bg-emerald-400 live-dot'
                             : bridgeConnected
@@ -500,45 +518,17 @@ export default function App() {
                         {bridgeConnected
                           ? hotspotEnabled
                             ? isMonitoring
-                              ? 'LIVE'
-                              : 'DIJEDA'
-                            : 'HOTSPOT OFF'
-                          : 'TERPUTUS'}
+                              ? 'Aktif'
+                              : 'Dijeda'
+                            : 'Hotspot Mati'
+                          : 'Terputus'}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowGuardModal(true)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition ${
-                        guardEnabled
-                          ? 'bg-purple-500/15 text-purple-300 border-purple-500/35'
-                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
-                      }`}
-                    >
-                      <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
-                        />
-                      </svg>
-                      <span>{guardEnabled ? 'Guard Aktif' : 'Guard Siap'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowAutoStartModal(true)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition ${
-                        autoStartEnabled
-                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
-                      }`}
-                    >
-                      <span>{autoStartEnabled ? 'Auto-Start ON' : 'Auto-Start OFF'}</span>
-                    </button>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-400 font-mono mt-0.5">
-                    SSID: <span className="text-slate-300">{ssid}</span> • Gateway:{' '}
-                    <span className="text-slate-300">{gateway}</span>
+                  <p className="text-[11px] sm:text-xs text-slate-400 font-mono mt-0.5 truncate tabular-nums">
+                    SSID: <span className="text-slate-200">{ssid}</span>
+                    <span className="mx-1.5 text-slate-600">·</span>
+                    Gateway: <span className="text-slate-200">{gateway}</span>
                   </p>
                 </div>
               </div>
@@ -548,55 +538,81 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => lockApplication(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 transition cursor-pointer"
+                onClick={handleToggleFaction}
+                className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-display font-semibold tf-bg-primary-soft text-white border border-[var(--tf-primary-border)] hover:brightness-125 cursor-pointer whitespace-nowrap"
+                title="Ganti faksi tema Transformers"
               >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                  />
-                </svg>
-                <span>Kunci</span>
+                {faction === 'autobot' ? (
+                  <>
+                    <AutobotEmblem className="w-4 h-4 text-[var(--tf-primary)]" />
+                    <span>Autobot</span>
+                  </>
+                ) : (
+                  <>
+                    <DecepticonEmblem className="w-4 h-4 text-[var(--tf-primary)]" />
+                    <span>Decepticon</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowGuardModal(true)}
+                className={`tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border cursor-pointer whitespace-nowrap ${
+                  guardEnabled
+                    ? 'tf-bg-secondary-soft text-[var(--tf-secondary)]'
+                    : 'bg-slate-900/80 text-slate-200 border-slate-700/80 hover:border-[var(--tf-secondary-border)]'
+                }`}
+              >
+                <MechaShieldIcon className="w-3.5 h-3.5" />
+                <span>{guardEnabled ? 'Guard Aktif' : 'Anti Force-Stop'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAutoStartModal(true)}
+                className={`tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border cursor-pointer whitespace-nowrap ${
+                  autoStartEnabled
+                    ? 'bg-amber-500/15 text-[var(--tf-gold)] border-amber-500/40'
+                    : 'bg-slate-900/80 text-slate-300 border-slate-700/80 hover:border-slate-500'
+                }`}
+              >
+                <MechaSparkIcon className="w-3.5 h-3.5" />
+                <span>{autoStartEnabled ? 'Auto-Start ON' : 'Auto-Start OFF'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowPinSettings(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition cursor-pointer"
+                className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-900/80 text-slate-200 border border-slate-700/80 hover:border-[var(--tf-secondary-border)] cursor-pointer whitespace-nowrap"
               >
-                <svg className="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                  />
-                </svg>
+                <MechaKeyIcon className="w-3.5 h-3.5 text-[var(--tf-gold)]" />
                 <span>Ubah PIN</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleMonitoring}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition cursor-pointer"
+                className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer whitespace-nowrap"
               >
-                <span>{isMonitoring ? 'Pause' : 'Lanjut'}</span>
+                <span>{isMonitoring ? 'Jeda' : 'Lanjut'}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setShowBridgeModal(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition cursor-pointer"
+                onClick={() => lockApplication(true)}
+                className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/25 cursor-pointer whitespace-nowrap"
               >
-                <span>Koneksi Bridge</span>
+                <MechaLockIcon className="w-3.5 h-3.5" />
+                <span>Kunci</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowApkGuide(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-600/30 to-cyan-600/30 text-cyan-200 border border-cyan-500/40 hover:border-cyan-400 transition cursor-pointer"
+                className="tf-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-display font-semibold tf-bg-secondary-soft text-[var(--tf-secondary)] border hover:brightness-125 cursor-pointer whitespace-nowrap"
               >
+                <MechaChipIcon className="w-3.5 h-3.5" />
                 <span>Build APK &amp; Termux</span>
               </button>
             </div>
@@ -605,29 +621,39 @@ export default function App() {
       </header>
 
       {/* 2. MAIN DASHBOARD CONTAINER */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Banner jika belum terhubung ke Android Bridge / Termux Server */}
         {!bridgeConnected && (
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-amber-100 leading-relaxed">
-              <strong className="text-amber-300">Menunggu sumber data hotspot asli.</strong> Seluruh simulasi telah dihapus. Hubungkan aplikasi ke{' '}
-              <code className="font-mono text-amber-200">termux-bridge/server.js</code> atau kompilasi menjadi APK Android dengan <code className="font-mono text-amber-200">window.NetPulseNative</code>.
-              {bridgeError && (
-                <span className="block font-mono text-[11px] text-rose-300 mt-1">{bridgeError}</span>
-              )}
+          <div className="tf-panel tf-scan-bar p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="tf-hex w-10 h-10 bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
+                <MechaRadarIcon className="w-5 h-5 text-[var(--tf-gold)]" />
+              </div>
+              <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <strong className="font-display text-[var(--tf-gold)]">
+                  Menunggu sumber data hotspot asli.
+                </strong>{' '}
+                Hubungkan aplikasi ke{' '}
+                <code className="font-mono text-[var(--tf-secondary)]">termux-bridge/server.js</code>{' '}
+                atau jalankan sebagai APK Android dengan{' '}
+                <code className="font-mono text-[var(--tf-secondary)]">window.NetPulseNative</code>.
+                {bridgeError && (
+                  <span className="block font-mono text-xs text-rose-300 mt-1">{bridgeError}</span>
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowBridgeModal(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition cursor-pointer whitespace-nowrap"
+                className="tf-btn px-4 py-2 text-xs font-display font-bold bg-[var(--tf-gold)] text-slate-950 hover:brightness-110 cursor-pointer whitespace-nowrap"
               >
                 Atur Koneksi
               </button>
               <button
                 type="button"
                 onClick={() => setShowApkGuide(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer whitespace-nowrap"
+                className="tf-btn px-4 py-2 text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-100 border border-slate-700 cursor-pointer whitespace-nowrap"
               >
                 Panduan Setup
               </button>
@@ -635,95 +661,88 @@ export default function App() {
           </div>
         )}
 
-        {/* KARTU RINGKASAN METRIK (4 CARDS) */}
+        {/* KARTU RINGKASAN METRIK (4 PARTISI ARMOR) */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-            <div className="flex items-start justify-between">
+          <div className="tf-panel tf-panel-hover p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs sm:text-sm font-medium text-slate-400">Perangkat Tertaut</p>
                 <div className="flex items-baseline gap-2 mt-1.5">
-                  <h2 className="text-2xl sm:text-3xl font-bold font-mono text-white">{activeCount}</h2>
+                  <h2 className="text-2xl sm:text-3xl font-bold font-display text-white tabular-nums">
+                    {activeCount}
+                  </h2>
                   {blockedCount > 0 && (
-                    <span className="text-xs text-rose-400 font-medium">({blockedCount} diblokir)</span>
+                    <span className="text-xs text-rose-400 font-medium tabular-nums">
+                      ({blockedCount} diblokir)
+                    </span>
                   )}
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-                  />
-                </svg>
+              <div className="tf-hex w-11 h-11 tf-bg-primary-soft border flex items-center justify-center text-[var(--tf-primary)] shrink-0">
+                <MechaRadarIcon className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 mt-3 flex items-center gap-1.5">
-              <span className={`w-1.5 h-1.5 rounded-full ${bridgeConnected ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-              <span>{bridgeConnected ? 'Data ARP / DHCP Asli' : 'Menunggu Bridge'}</span>
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-3">
+              {bridgeConnected ? 'Data ARP / DHCP asli' : 'Menunggu bridge aktif'}
             </p>
           </div>
 
-          <div className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden glow-cyan">
-            <div className="flex items-start justify-between">
+          <div className="tf-panel tf-panel-hover p-4 sm:p-5 glow-cyan">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs sm:text-sm font-medium text-slate-400">Download Saat Ini</p>
                 <div className="flex items-baseline gap-1.5 mt-1.5">
-                  <h2 className="text-2xl sm:text-3xl font-bold font-mono text-cyan-400">
+                  <h2 className="text-2xl sm:text-3xl font-bold font-display text-[var(--tf-secondary)] tabular-nums">
                     {currentTotalDown.toFixed(1)}
                   </h2>
                   <span className="text-xs sm:text-sm font-mono text-slate-400">Mbps</span>
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                </svg>
+              <div className="tf-hex w-11 h-11 tf-bg-secondary-soft border flex items-center justify-center text-[var(--tf-secondary)] shrink-0">
+                <EnergonArrowDown className="w-5 h-5" />
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs">
-              <span className="text-slate-500">
-                Puncak: <span className="text-slate-300 font-mono">{peakDownload.toFixed(1)} Mbps</span>
+            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs tabular-nums">
+              <span className="text-slate-400">
+                Puncak: <span className="text-slate-200 font-mono">{peakDownload.toFixed(1)}M</span>
               </span>
-              <span className="text-cyan-400/80 font-mono">
+              <span className="text-[var(--tf-secondary)] font-mono">
                 {(currentTotalDown / 8).toFixed(2)} MB/s
               </span>
             </div>
           </div>
 
-          <div className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden glow-emerald">
-            <div className="flex items-start justify-between">
+          <div className="tf-panel tf-panel-hover p-4 sm:p-5 glow-emerald">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs sm:text-sm font-medium text-slate-400">Upload Saat Ini</p>
                 <div className="flex items-baseline gap-1.5 mt-1.5">
-                  <h2 className="text-2xl sm:text-3xl font-bold font-mono text-emerald-400">
+                  <h2 className="text-2xl sm:text-3xl font-bold font-display text-[var(--tf-gold)] tabular-nums">
                     {currentTotalUp.toFixed(1)}
                   </h2>
                   <span className="text-xs sm:text-sm font-mono text-slate-400">Mbps</span>
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
-                </svg>
+              <div className="tf-hex w-11 h-11 bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-[var(--tf-gold)] shrink-0">
+                <EnergonArrowUp className="w-5 h-5" />
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs">
-              <span className="text-slate-500">
-                Puncak: <span className="text-slate-300 font-mono">{peakUpload.toFixed(1)} Mbps</span>
+            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs tabular-nums">
+              <span className="text-slate-400">
+                Puncak: <span className="text-slate-200 font-mono">{peakUpload.toFixed(1)}M</span>
               </span>
-              <span className="text-emerald-400/80 font-mono">
+              <span className="text-[var(--tf-gold)] font-mono">
                 {Math.round((currentTotalUp / 8) * 1024)} KB/s
               </span>
             </div>
           </div>
 
-          <div className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-            <div className="flex items-start justify-between">
+          <div className="tf-panel tf-panel-hover p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs sm:text-sm font-medium text-slate-400">Total Kuota Hari Ini</p>
                 <div className="flex items-baseline gap-1.5 mt-1.5">
-                  <h2 className="text-2xl sm:text-3xl font-bold font-mono text-amber-400">
+                  <h2 className="text-2xl sm:text-3xl font-bold font-display text-white tabular-nums">
                     {totalQuotaMB >= 1024 ? (totalQuotaMB / 1024).toFixed(2) : totalQuotaMB.toFixed(0)}
                   </h2>
                   <span className="text-xs sm:text-sm font-mono text-slate-400">
@@ -731,54 +750,41 @@ export default function App() {
                   </span>
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"
-                  />
-                </svg>
+              <div className="tf-hex w-11 h-11 tf-bg-primary-soft border flex items-center justify-center text-[var(--tf-primary)] shrink-0">
+                <MatrixCoreIcon className="w-5 h-5" />
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs text-slate-400 font-mono">
-              <span>
-                ↓ <span className="text-slate-200">{formatDataSize(totalDownloadMB)}</span>
-              </span>
-              <span>
-                ↑ <span className="text-slate-200">{formatDataSize(totalUploadMB)}</span>
-              </span>
+            <div className="mt-3 flex items-center justify-between text-[11px] sm:text-xs text-slate-300 font-mono tabular-nums">
+              <span>↓ {formatDataSize(totalDownloadMB)}</span>
+              <span>↑ {formatDataSize(totalUploadMB)}</span>
             </div>
           </div>
         </section>
 
         {/* GRAFIK ARUS DATA INTERNET REAL-TIME */}
-        <section className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-6">
+        <section className="tf-panel p-4 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <svg className="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                </svg>
-                <span>Monitor Arus Data Internet (Real-Time Traffic)</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Menampilkan arus data nyata dari Android Native Bridge atau Termux Server (Mbps)
-              </p>
+            <div className="flex items-center gap-3">
+              <div className="tf-hex w-9 h-9 tf-bg-secondary-soft border flex items-center justify-center text-[var(--tf-secondary)] shrink-0">
+                <MechaGraphIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Monitor Arus Data Internet
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Arus data nyata dari Android Native Bridge atau Termux Server (Mbps)
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-4 text-xs font-medium">
               <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm bg-cyan-400 inline-block" />
-                <span className="text-slate-300">Download (Mbps)</span>
+                <span className="tf-diamond w-2.5 h-2.5 bg-[var(--tf-chart-down)] inline-block" />
+                <span className="text-slate-200">Download (Mbps)</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm bg-emerald-400 inline-block" />
-                <span className="text-slate-300">Upload (Mbps)</span>
+                <span className="tf-diamond w-2.5 h-2.5 bg-[var(--tf-chart-up)] inline-block" />
+                <span className="text-slate-200">Upload (Mbps)</span>
               </div>
             </div>
           </div>
@@ -787,6 +793,7 @@ export default function App() {
             labels={chartLabels}
             downData={chartDownData}
             upData={chartUpData}
+            faction={faction}
             maxDataPoints={MAX_DATA_POINTS}
           />
         </section>
@@ -794,60 +801,49 @@ export default function App() {
         {/* DAFTAR PERANGKAT TERTAUT */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <svg className="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"
-                  />
-                </svg>
-                <span>Perangkat Tertaut &amp; Aplikasi yang Sedang Dibuka</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Data nyata dari tabel ARP/DHCP &amp; inspeksi DNS/SNI perangkat hotspot
-              </p>
+            <div className="flex items-center gap-3">
+              <div className="tf-hex w-9 h-9 tf-bg-primary-soft border flex items-center justify-center text-[var(--tf-primary)] shrink-0">
+                <FactionEmblem faction={faction} className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Perangkat Tertaut &amp; Aplikasi Aktif
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Data nyata dari tabel ARP/DHCP &amp; inspeksi DNS/SNI perangkat hotspot
+                </p>
+              </div>
             </div>
 
             <div className="relative w-full sm:w-64">
-              <svg
-                className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
+              <MechaSearchIcon className="w-4 h-4 text-[var(--tf-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama device / IP / app..."
-                className="w-full bg-cyber-card border border-cyber-border rounded-xl pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition"
+                placeholder="Cari perangkat, IP, atau aplikasi..."
+                className="tf-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none transition"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredDevices.length === 0 ? (
-              <div className="col-span-full bg-cyber-card border border-cyber-border rounded-2xl p-10 text-center space-y-2">
-                <p className="text-slate-300 text-sm font-semibold">
+              <div className="col-span-full tf-panel p-10 text-center flex flex-col items-center gap-3">
+                <div className="tf-hex w-14 h-14 tf-bg-primary-soft border flex items-center justify-center opacity-85">
+                  <FactionEmblem faction={faction} className="w-8 h-8 text-[var(--tf-primary)]" />
+                </div>
+                <p className="font-display text-slate-100 text-sm sm:text-base font-semibold">
                   {bridgeConnected
                     ? searchQuery
                       ? `Tidak ada perangkat yang cocok dengan "${searchQuery}".`
                       : 'Belum ada perangkat lain yang tertaut ke hotspot.'
                     : 'Belum ada perangkat terdeteksi — Bridge belum terhubung.'}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400 max-w-md">
                   {bridgeConnected
-                    ? 'Daftar akan terisi otomatis begitu ada HP/laptop yang menyambung ke hotspot Anda.'
-                    : 'Klik "Koneksi Bridge" di atas untuk menghubungkan server Termux atau jalankan aplikasi sebagai APK Android.'}
+                    ? 'Daftar akan terisi otomatis begitu ada HP atau laptop yang menyambung ke hotspot Anda.'
+                    : 'Klik Atur Koneksi untuk menghubungkan server Termux atau jalankan aplikasi sebagai APK Android.'}
                 </p>
               </div>
             ) : (
@@ -859,61 +855,59 @@ export default function App() {
                 return (
                   <div
                     key={dev.id}
-                    className={`bg-cyber-card hover:bg-cyber-cardHover border ${
-                      dev.blocked ? 'border-rose-500/40 opacity-75' : 'border-cyber-border'
-                    } rounded-2xl p-4 sm:p-5 transition flex flex-col justify-between gap-4`}
+                    className={`tf-panel tf-panel-hover p-4 sm:p-5 flex flex-col justify-between gap-4 ${
+                      dev.blocked ? 'opacity-75 border-rose-500/40' : ''
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-slate-800/90 border border-slate-700 flex items-center justify-center shrink-0">
-                            {getDeviceTypeSvg(dev.type)}
+                          <div className="tf-hex w-11 h-11 bg-slate-900/90 border border-[var(--tf-secondary-border)] flex items-center justify-center text-[var(--tf-secondary)] shrink-0">
+                            <MechaUnitIcon type={dev.type} className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <h3 className="font-bold text-white text-sm sm:text-base leading-tight truncate">
+                            <h3 className="font-display font-bold text-white text-sm sm:text-base leading-tight truncate">
                               {dev.name}
                             </h3>
-                            <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">
-                              {dev.ip} • <span className="text-slate-500">{dev.mac}</span>
+                            <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate tabular-nums">
+                              {dev.ip} · {dev.mac}
                             </p>
                           </div>
                         </div>
 
-                        {dev.blocked ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 shrink-0">
-                            Diblokir
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Aktif
-                          </span>
-                        )}
+                        <span
+                          className={`text-xs font-semibold shrink-0 ${
+                            dev.blocked ? 'text-rose-400' : 'text-emerald-400'
+                          }`}
+                        >
+                          {dev.blocked ? 'Diblokir' : 'Aktif'}
+                        </span>
                       </div>
 
-                      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <div className="mt-3 pt-2.5 border-t border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                         <span>
                           Tertaut:{' '}
-                          <strong className="text-slate-200 font-mono font-normal">
+                          <span className="text-slate-200 font-mono tabular-nums">
                             {dev.connectedAtText}
-                          </strong>
+                          </span>
                         </span>
-                        <span className="font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">
+                        <span className="font-mono text-[var(--tf-secondary)] tabular-nums">
                           {duration}
                         </span>
                       </div>
 
                       <div
-                        className={`mt-3 rounded-xl p-3 border ${
-                          dev.blocked ? 'bg-slate-900/60 border-slate-800' : badgeBg
+                        className={`tf-panel-sm mt-3 p-3 ${
+                          dev.blocked ? 'border-rose-500/30' : badgeBg
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
-                            Aplikasi Dibuka:
+                          <span className="text-[11px] font-medium text-slate-300">
+                            Aplikasi dibuka
                           </span>
                           <span
-                            className={`text-xs font-mono font-bold ${
-                              dev.blocked ? 'text-slate-500' : 'text-cyan-300'
+                            className={`text-xs font-mono font-bold tabular-nums ${
+                              dev.blocked ? 'text-slate-500' : 'text-[var(--tf-secondary)]'
                             }`}
                           >
                             ↓ {dev.currentDownMbps.toFixed(1)} Mbps
@@ -921,19 +915,21 @@ export default function App() {
                         </div>
                         {dev.blocked ? (
                           <>
-                            <p className="text-xs font-semibold text-rose-400">Koneksi Internet Diputus</p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              Paket data dari perangkat ini diblokir oleh firewall hotspot.
+                            <p className="text-xs font-semibold text-rose-400">
+                              Koneksi internet diputus
+                            </p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              Paket data diblokir oleh firewall hotspot.
                             </p>
                           </>
                         ) : (
                           <>
-                            <p className="font-bold text-white text-sm flex items-center gap-1.5">
-                              <span className={`w-2 h-2 rounded-full bg-current ${textColor}`} />
+                            <p className="font-display font-bold text-white text-sm flex items-center gap-2">
+                              <span className={`tf-diamond w-2 h-2 bg-current ${textColor}`} />
                               <span>{dev.currentApp}</span>
                             </p>
                             <p className="text-xs text-slate-200 mt-1">{dev.currentDesc}</p>
-                            <p className="text-[10px] font-mono text-slate-400 mt-1 truncate">
+                            <p className="text-[11px] font-mono text-slate-400 mt-1 truncate">
                               Host: {dev.currentDomain}
                             </p>
                           </>
@@ -941,29 +937,33 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                      <div className="text-[11px] font-mono">
-                        <span className="text-slate-500 block text-[10px] uppercase">Kuota Sesi</span>
-                        <span className="text-cyan-400">↓ {formatDataSize(dev.totalDownMB)}</span>
-                        <span className="text-slate-600 mx-1">|</span>
-                        <span className="text-emerald-400">↑ {formatDataSize(dev.totalUpMB)}</span>
+                    <div className="pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-mono tabular-nums">
+                        <span className="text-slate-400 block">Kuota sesi</span>
+                        <span className="text-[var(--tf-secondary)]">
+                          ↓ {formatDataSize(dev.totalDownMB)}
+                        </span>
+                        <span className="text-slate-600 mx-1.5">/</span>
+                        <span className="text-[var(--tf-gold)]">
+                          ↑ {formatDataSize(dev.totalUpMB)}
+                        </span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setSelectedDeviceId(dev.id)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+                          className="tf-btn px-3 py-1.5 text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-100 border border-slate-700 cursor-pointer"
                         >
                           Riwayat
                         </button>
                         <button
                           type="button"
                           onClick={() => handleToggleBlockDevice(dev)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                          className={`tf-btn px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
                             dev.blocked
-                              ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/30'
-                              : 'bg-rose-500/15 text-rose-400 border-rose-500/30 hover:bg-rose-500/25'
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
                           }`}
                         >
                           {dev.blocked ? 'Buka' : 'Blokir'}
@@ -978,29 +978,27 @@ export default function App() {
         </section>
 
         {/* LOG AKTIVITAS & RIWAYAT APLIKASI */}
-        <section className="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-6">
+        <section className="tf-panel p-4 sm:p-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <svg className="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"
-                  />
-                </svg>
-                <span>Log Aktivitas &amp; Riwayat Aplikasi (Live Packet / DNS Inspector)</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Catatan DNS/domain nyata yang diterima dari server Termux atau Android Native Bridge
-              </p>
+            <div className="flex items-center gap-3">
+              <div className="tf-hex w-9 h-9 bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-[var(--tf-gold)] shrink-0">
+                <MechaLogIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Log Aktivitas &amp; Riwayat Aplikasi
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Catatan DNS dan domain nyata yang diterima dari Termux atau Android Native Bridge
+                </p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={filterLogDevice}
                 onChange={(e) => setFilterLogDevice(e.target.value)}
-                className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="tf-input px-3 py-2 text-xs text-slate-100 focus:outline-none"
               >
                 <option value="ALL">Semua Perangkat ({devices.length})</option>
                 {devices.map((d) => (
@@ -1013,7 +1011,7 @@ export default function App() {
               <select
                 value={filterLogApp}
                 onChange={(e) => setFilterLogApp(e.target.value)}
-                className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="tf-input px-3 py-2 text-xs text-slate-100 focus:outline-none"
               >
                 <option value="ALL">Semua Aplikasi</option>
                 {uniqueApps.map((app) => (
@@ -1026,52 +1024,48 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleClearLogs}
-                className="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+                className="tf-btn px-3 py-2 text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
               >
                 Bersihkan
               </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-800">
+          <div className="tf-panel-sm overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-900/90 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                  <th className="py-3 px-4 font-semibold">Tanggal &amp; Waktu (WIB)</th>
-                  <th className="py-3 px-4 font-semibold">Nama Perangkat</th>
-                  <th className="py-3 px-4 font-semibold">Aplikasi</th>
-                  <th className="py-3 px-4 font-semibold">Keterangan Aktivitas &amp; Domain</th>
-                  <th className="py-3 px-4 font-semibold text-right">Arus Data</th>
+                <tr className="border-b border-slate-700/70 text-xs text-slate-300 bg-slate-950/60">
+                  <th className="py-3 px-4 font-display font-semibold">Waktu (WIB)</th>
+                  <th className="py-3 px-4 font-display font-semibold">Perangkat</th>
+                  <th className="py-3 px-4 font-display font-semibold">Aplikasi</th>
+                  <th className="py-3 px-4 font-display font-semibold">Aktivitas &amp; Domain</th>
+                  <th className="py-3 px-4 font-display font-semibold text-right">Arus Data</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70 text-xs sm:text-sm">
                 {filteredLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-500 text-xs">
+                    <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
                       Belum ada log aktivitas DNS/aplikasi dari perangkat tertaut.
                     </td>
                   </tr>
                 ) : (
                   filteredLogs.slice(0, 30).map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-800/40 transition">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">
+                    <tr key={log.id} className="hover:bg-white/[0.03] transition">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-300 whitespace-nowrap tabular-nums">
                         {log.timestamp}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-white whitespace-nowrap">
+                      <td className="py-3 px-4 font-display font-semibold text-white whitespace-nowrap">
                         {log.deviceName}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 border border-slate-700 ${getAppTextColor(log.app)}`}
-                        >
-                          {log.app}
-                        </span>
+                      <td className={`py-3 px-4 font-semibold whitespace-nowrap ${getAppTextColor(log.app)}`}>
+                        {log.app}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="text-slate-200 text-xs font-medium">{log.desc}</div>
-                        <div className="text-[11px] font-mono text-slate-500">{log.domain}</div>
+                        <div className="text-slate-100 text-xs font-medium">{log.desc}</div>
+                        <div className="text-[11px] font-mono text-slate-400">{log.domain}</div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs text-cyan-400 whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono text-xs text-[var(--tf-secondary)] whitespace-nowrap tabular-nums">
                         {log.speed}
                       </td>
                     </tr>

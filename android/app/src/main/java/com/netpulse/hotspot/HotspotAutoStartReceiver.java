@@ -52,7 +52,7 @@ public class HotspotAutoStartReceiver extends BroadcastReceiver {
             context.startService(serviceIntent);
         }
 
-        // Opsional: bawa layar dashboard NetPulse ke depan saat hotspot menyala
+        // Opsional: bawa layar dashboard HOSTPOT+ ke depan saat hotspot menyala
         if ("hotspot_enabled".equals(trigger)) {
             Intent launchIntent = context.getPackageManager()
                     .getLaunchIntentForPackage(context.getPackageName());
