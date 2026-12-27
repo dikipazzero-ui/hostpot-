@@ -33,7 +33,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install web dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web app (Vite)
         run: npm run build
@@ -55,7 +55,7 @@ jobs:
           rm -rf android
 
       - name: Install Capacitor CLI & Android platform
-        run: npm install --no-save @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
 
       - name: Generate Android project (Capacitor)
         run: npx cap add android
