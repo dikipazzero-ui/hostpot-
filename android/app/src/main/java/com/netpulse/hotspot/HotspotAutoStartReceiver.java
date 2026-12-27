@@ -19,6 +19,8 @@ public class HotspotAutoStartReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || intent.getAction() == null) return;
+        if (!NetPulseBridge.isAutoStartEnabled(context)) return;
+
         String action = intent.getAction();
 
         if (ACTION_WIFI_AP_STATE_CHANGED.equals(action)) {
@@ -26,40 +28,34 @@ public class HotspotAutoStartReceiver extends BroadcastReceiver {
             Log.d(TAG, "WIFI_AP_STATE_CHANGED diterima, state=" + state);
 
             if (state == WIFI_AP_STATE_ENABLED) {
-                // Hotspot aktif -> nyalakan layanan pemantau otomatis
                 startMonitorService(context, "hotspot_enabled");
             } else if (state == WIFI_AP_STATE_DISABLED) {
-                // Hotspot mati -> kirim sinyal jeda ke layanan pemantau
-                Intent pauseIntent = new Intent(context, HotspotMonitorService.class);
-                pauseIntent.setAction(HotspotMonitorService.ACTION_PAUSE_MONITORING);
-                context.startService(pauseIntent);
+                try {
+                    Intent pauseIntent = new Intent(context, HotspotMonitorService.class);
+                    pauseIntent.setAction(HotspotMonitorService.ACTION_PAUSE_MONITORING);
+                    context.startService(pauseIntent);
+                } catch (Exception ignored) {
+                }
             }
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
-            // Pastikan service pengawas siap kembali setelah restart / update APK
             startMonitorService(context, "boot_or_update");
         }
     }
 
     private void startMonitorService(Context context, String trigger) {
-        Intent serviceIntent = new Intent(context, HotspotMonitorService.class);
-        serviceIntent.setAction(HotspotMonitorService.ACTION_START_MONITORING);
-        serviceIntent.putExtra("trigger", trigger);
+        try {
+            Intent serviceIntent = new Intent(context, HotspotMonitorService.class);
+            serviceIntent.setAction(HotspotMonitorService.ACTION_START_MONITORING);
+            serviceIntent.putExtra("trigger", trigger);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(serviceIntent);
-        } else {
-            context.startService(serviceIntent);
-        }
-
-        // Opsional: bawa layar dashboard HOSTPOT+ ke depan saat hotspot menyala
-        if ("hotspot_enabled".equals(trigger)) {
-            Intent launchIntent = context.getPackageManager()
-                    .getLaunchIntentForPackage(context.getPackageName());
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                context.startActivity(launchIntent);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent);
+            } else {
+                context.startService(serviceIntent);
             }
+        } catch (Exception e) {
+            Log.w(TAG, "Tidak dapat memulai service dari background: " + e.getMessage());
         }
     }
 }

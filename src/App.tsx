@@ -128,6 +128,8 @@ export default function App() {
 
   const [devices, setDevices] = useState<NetPulseDevice[]>([]);
   const [logs, setLogs] = useState<NetPulseLog[]>([]);
+  const [liveDownMbps, setLiveDownMbps] = useState<number>(0);
+  const [liveUpMbps, setLiveUpMbps] = useState<number>(0);
   const [peakDownload, setPeakDownload] = useState<number>(0);
   const [peakUpload, setPeakUpload] = useState<number>(0);
   const [totalDownloadMB, setTotalDownloadMB] = useState<number>(0);
@@ -248,6 +250,9 @@ export default function App() {
         if (typeof snap.status.guardEnabled === 'boolean') {
           setGuardEnabled(snap.status.guardEnabled);
         }
+        if (typeof snap.status.autoStartEnabled === 'boolean') {
+          setAutoStartEnabled(snap.status.autoStartEnabled);
+        }
       } else {
         setHotspotEnabled(snap.devices.length > 0);
       }
@@ -260,6 +265,9 @@ export default function App() {
         typeof snap.status?.upMbps === 'number'
           ? snap.status.upMbps
           : snap.devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentUpMbps), 0);
+
+      setLiveDownMbps(+downSum.toFixed(1));
+      setLiveUpMbps(+upSum.toFixed(1));
 
       const totalDown =
         typeof snap.status?.totalDownMB === 'number'
@@ -295,17 +303,17 @@ export default function App() {
     return () => clearInterval(timer);
   }, [isMonitoring, isNative, apiBaseUrl, pollIntervalMs, pollOnce]);
 
-  // Derived metrics
+  // Derived metrics (uses real status payload speed when available)
   const activeCount = useMemo(() => devices.filter((d) => !d.blocked).length, [devices]);
   const blockedCount = useMemo(() => devices.filter((d) => d.blocked).length, [devices]);
-  const currentTotalDown = useMemo(
-    () => +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentDownMbps), 0).toFixed(1),
-    [devices]
-  );
-  const currentTotalUp = useMemo(
-    () => +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentUpMbps), 0).toFixed(1),
-    [devices]
-  );
+  const currentTotalDown = useMemo(() => {
+    if (liveDownMbps > 0 || devices.length === 0) return liveDownMbps;
+    return +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentDownMbps), 0).toFixed(1);
+  }, [devices, liveDownMbps]);
+  const currentTotalUp = useMemo(() => {
+    if (liveUpMbps > 0 || devices.length === 0) return liveUpMbps;
+    return +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentUpMbps), 0).toFixed(1);
+  }, [devices, liveUpMbps]);
 
   const uniqueApps = useMemo(
     () => Array.from(new Set(logs.map((l) => l.app))).filter(Boolean),
@@ -837,12 +845,16 @@ export default function App() {
                   {bridgeConnected
                     ? searchQuery
                       ? `Tidak ada perangkat yang cocok dengan "${searchQuery}".`
-                      : 'Belum ada perangkat lain yang tertaut ke hotspot.'
+                      : hotspotEnabled
+                        ? 'Hotspot aktif — belum ada klien terbaca dari tabel ARP.'
+                        : 'Belum ada perangkat lain yang tertaut ke hotspot.'
                     : 'Belum ada perangkat terdeteksi — Bridge belum terhubung.'}
                 </p>
                 <p className="text-xs text-slate-400 max-w-md">
                   {bridgeConnected
-                    ? 'Daftar akan terisi otomatis begitu ada HP atau laptop yang menyambung ke hotspot Anda.'
+                    ? hotspotEnabled
+                      ? 'Pada Android 10–15 non-root, sistem membatasi pembacaan IP/MAC & DNS klien hotspot. Arus data & status hotspot tetap terpantau real-time di atas. Untuk daftar klien & aplikasi lengkap, hubungkan Termux Bridge (root).'
+                      : 'Daftar akan terisi otomatis begitu ada HP atau laptop yang menyambung ke hotspot Anda.'
                     : 'Klik Atur Koneksi untuk menghubungkan server Termux atau jalankan aplikasi sebagai APK Android.'}
                 </p>
               </div>
