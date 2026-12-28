@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   NetPulseDevice,
   NetPulseLog,
+  formatBytesExact,
   formatDataSize,
   formatDurasi,
   formatJamSaja,
+  formatSpeedSmart,
 } from './data/netpulseData';
 import {
   fetchBridgeSnapshot,
@@ -15,6 +17,7 @@ import { NetPulseTrafficChart } from './components/NetPulseTrafficChart';
 import { LockScreen } from './components/LockScreen';
 import {
   ApkGuideModal,
+  CustomDeviceLabel,
   DeviceDetailModal,
   PinSettingsModal,
 } from './components/NetPulseModals';
@@ -45,6 +48,7 @@ const STORAGE_PIN_KEY = 'netpulse_security_pin';
 const STORAGE_AUTOLOCK_KEY = 'netpulse_autolock_enabled';
 const STORAGE_AUTOSTART_KEY = 'netpulse_autostart_enabled';
 const STORAGE_FACTION_KEY = 'hostpot_tf_faction';
+const STORAGE_DEVICE_LABELS_KEY = 'hostpot_device_labels';
 const POLL_INTERVAL_MS = 3000;
 const MAX_DATA_POINTS = 26;
 
@@ -138,6 +142,14 @@ export default function App() {
   const [showApkGuide, setShowApkGuide] = useState(false);
   const [showGuardModal, setShowGuardModal] = useState(false);
   const [showAutoStartModal, setShowAutoStartModal] = useState(false);
+  const [customLabels, setCustomLabels] = useState<Record<string, CustomDeviceLabel>>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_DEVICE_LABELS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Toasts
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -277,18 +289,40 @@ export default function App() {
     return +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentUpMbps), 0).toFixed(1);
   }, [devices, liveUpMbps]);
 
+  const getDeviceKey = (dev: NetPulseDevice) => (dev.mac && dev.mac !== '-' ? dev.mac : dev.ip);
+
   const filteredDevices = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return devices;
-    return devices.filter(
-      (dev) =>
+    return devices.filter((dev) => {
+      const label = customLabels[getDeviceKey(dev)];
+      return (
         dev.name.toLowerCase().includes(q) ||
         dev.ip.includes(q) ||
         dev.mac.toLowerCase().includes(q) ||
+        (dev.brand || '').toLowerCase().includes(q) ||
         (dev.vendor || '').toLowerCase().includes(q) ||
-        (dev.fingerprint || '').toLowerCase().includes(q)
-    );
-  }, [devices, searchQuery]);
+        (dev.fingerprint || '').toLowerCase().includes(q) ||
+        (label?.name || '').toLowerCase().includes(q) ||
+        (label?.brand || '').toLowerCase().includes(q)
+      );
+    });
+  }, [devices, searchQuery, customLabels]);
+
+  const handleSaveCustomLabel = (deviceKey: string, label: CustomDeviceLabel | null) => {
+    setCustomLabels((prev) => {
+      const next = { ...prev };
+      if (label) next[deviceKey] = label;
+      else delete next[deviceKey];
+      try {
+        localStorage.setItem(STORAGE_DEVICE_LABELS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    showToast(label ? 'Nama & merek perangkat disimpan.' : 'Label perangkat direset.', 'success');
+  };
 
   const filteredLogs = useMemo(
     () =>
@@ -800,7 +834,22 @@ export default function App() {
             ) : (
               filteredDevices.map((dev) => {
                 const duration = formatDurasi(dev.connectedTimestamp, nowMs);
+                const devKey = getDeviceKey(dev);
+                const customLabel = customLabels[devKey];
+                const shownName = customLabel?.name || dev.name;
+                const shownBrand =
+                  customLabel?.brand || dev.brand || dev.fingerprint || dev.vendor || '';
+                const downBytes = dev.totalDownBytes ?? Math.round(dev.totalDownMB * 1024 * 1024);
+                const upBytes = dev.totalUpBytes ?? Math.round(dev.totalUpMB * 1024 * 1024);
+                const totalBytes = downBytes + upBytes;
                 const deviceTotalMB = dev.totalDownMB + dev.totalUpMB;
+                const downPct = totalBytes > 0 ? Math.round((downBytes / totalBytes) * 100) : 0;
+                const upPct = totalBytes > 0 ? 100 - downPct : 0;
+                const sharePct =
+                  totalQuotaMB > 0
+                    ? Math.min(100, Math.round((deviceTotalMB / totalQuotaMB) * 100))
+                    : 0;
+                const avgKBps = dev.avgKBps ?? 0;
 
                 return (
                   <div
@@ -817,17 +866,15 @@ export default function App() {
                           </div>
                           <div className="min-w-0">
                             <h3 className="font-display font-bold text-white text-sm sm:text-base leading-tight truncate">
-                              {dev.name}
+                              {shownName}
                             </h3>
                             <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate tabular-nums">
                               {dev.ip}
                               {dev.mac && dev.mac !== '-' ? ` · ${dev.mac}` : ''}
                             </p>
-                            {(dev.fingerprint || dev.vendor) && (
-                              <p className="text-[11px] text-[var(--tf-gold)] mt-0.5 truncate">
-                                {dev.fingerprint || dev.vendor}
-                              </p>
-                            )}
+                            <p className="text-[11px] text-[var(--tf-gold)] mt-0.5 truncate">
+                              {shownBrand || 'Ketuk Detail untuk beri merek'}
+                            </p>
                           </div>
                         </div>
 
@@ -840,22 +887,41 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="tf-panel-sm mt-3.5 p-3.5 flex items-center justify-between gap-3">
-                        <div>
-                          <span className="text-[11px] text-slate-400 block">
-                            Data dipakai
-                          </span>
-                          <span className="font-display text-xl font-bold text-[var(--tf-secondary)] tabular-nums">
-                            {formatDataSize(deviceTotalMB)}
-                          </span>
+                      <div className="tf-panel-sm mt-3.5 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <span className="text-[11px] text-slate-400 block">
+                              Data dipakai
+                            </span>
+                            <span className="font-display text-xl font-bold text-[var(--tf-secondary)] tabular-nums">
+                              {formatDataSize(deviceTotalMB)}
+                            </span>
+                            <span className="block text-[10px] font-mono text-slate-400 tabular-nums">
+                              {formatBytesExact(totalBytes)} · {sharePct}% hotspot
+                            </span>
+                          </div>
+                          <div className="text-right text-[11px] font-mono tabular-nums space-y-0.5">
+                            <div className="text-slate-200">
+                              ↓ {formatBytesExact(downBytes)}{' '}
+                              <span className="text-slate-500">({downPct}%)</span>
+                            </div>
+                            <div className="text-[var(--tf-gold)]">
+                              ↑ {formatBytesExact(upBytes)}{' '}
+                              <span className="text-slate-500">({upPct}%)</span>
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-right text-[11px] font-mono tabular-nums space-y-0.5">
-                          <div className="text-slate-200">
-                            ↓ {formatDataSize(dev.totalDownMB)}
-                          </div>
-                          <div className="text-[var(--tf-gold)]">
-                            ↑ {formatDataSize(dev.totalUpMB)}
-                          </div>
+
+                        <div className="h-1 w-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--tf-secondary)] transition-all duration-300"
+                            style={{ width: `${sharePct}%` }}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                          <span>Rata-rata: {avgKBps.toFixed(1)} KB/d</span>
+                          <span>Puncak: {formatSpeedSmart(dev.peakDownMbps ?? dev.currentDownMbps)}</span>
                         </div>
                       </div>
 
@@ -877,7 +943,9 @@ export default function App() {
 
                     <div className="pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-2">
                       <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                        {dev.blocked ? 'Akses diputus' : `${dev.currentDownMbps.toFixed(1)} Mbps ↓`}
+                        {dev.blocked
+                          ? 'Akses diputus'
+                          : `↓ ${formatSpeedSmart(dev.currentDownMbps)}`}
                       </span>
 
                       <div className="flex items-center gap-1.5">
@@ -1003,7 +1071,13 @@ export default function App() {
       </main>
 
       {/* MODALS */}
-      <DeviceDetailModal device={selectedDevice} onClose={() => setSelectedDeviceId(null)} />
+      <DeviceDetailModal
+        device={selectedDevice}
+        totalHotspotMB={totalQuotaMB}
+        customLabel={selectedDevice ? customLabels[getDeviceKey(selectedDevice)] : undefined}
+        onSaveLabel={handleSaveCustomLabel}
+        onClose={() => setSelectedDeviceId(null)}
+      />
 
       <PinSettingsModal
         open={showPinSettings}

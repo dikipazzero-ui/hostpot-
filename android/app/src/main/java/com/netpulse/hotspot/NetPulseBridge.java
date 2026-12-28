@@ -82,6 +82,8 @@ public class NetPulseBridge {
     private static long lastSampleTimeMs = 0L;
     private static long lastRxBytes = -1L;
     private static long lastTxBytes = -1L;
+    private static long lastRxPackets = -1L;
+    private static long lastTxPackets = -1L;
     private static long sessionStartRxBytes = -1L;
     private static long sessionStartTxBytes = -1L;
     private static double lastDownMbps = 0.0;
@@ -112,14 +114,19 @@ public class NetPulseBridge {
         public String iface;
         public String type;
         public String vendor;
+        public String brand;
         public String fingerprint;
         public String detectMethod;
         public long firstSeenMs;
         public long lastSeenMs;
         public long totalDownBytes;
         public long totalUpBytes;
+        public long downPackets;
+        public long upPackets;
         public double currentDownMbps;
         public double currentUpMbps;
+        public double peakDownMbps;
+        public double peakUpMbps;
         public int missedScans;
     }
 
@@ -400,11 +407,25 @@ public class NetPulseBridge {
         return new long[]{0L, 0L};
     }
 
+    private static long[] readPacketCounts(String hotspotIface) {
+        if (hotspotIface != null && !hotspotIface.isEmpty()) {
+            long ifaceRx = readLongFromFile("/sys/class/net/" + hotspotIface + "/statistics/rx_packets");
+            long ifaceTx = readLongFromFile("/sys/class/net/" + hotspotIface + "/statistics/tx_packets");
+            if (ifaceRx >= 0 && ifaceTx >= 0) {
+                return new long[]{ifaceTx, ifaceRx};
+            }
+        }
+        return new long[]{-1L, -1L};
+    }
+
     private static synchronized double[] sampleTrafficAndDistribute(String hotspotIface) {
         long now = System.currentTimeMillis();
         long[] bytes = readTrafficBytes(hotspotIface);
+        long[] pkts = readPacketCounts(hotspotIface);
         long rx = bytes[0];
         long tx = bytes[1];
+        long rxP = pkts[0];
+        long txP = pkts[1];
 
         if (sessionStartRxBytes < 0 || rx < sessionStartRxBytes) sessionStartRxBytes = rx;
         if (sessionStartTxBytes < 0 || tx < sessionStartTxBytes) sessionStartTxBytes = tx;
@@ -414,6 +435,8 @@ public class NetPulseBridge {
             if (dtSec >= 0.4) {
                 long dRx = Math.max(0L, rx - lastRxBytes);
                 long dTx = Math.max(0L, tx - lastTxBytes);
+                long dRxP = (rxP >= 0 && lastRxPackets >= 0) ? Math.max(0L, rxP - lastRxPackets) : 0L;
+                long dTxP = (txP >= 0 && lastTxPackets >= 0) ? Math.max(0L, txP - lastTxPackets) : 0L;
                 lastDownMbps = (dRx * 8.0) / (dtSec * 1_000_000.0);
                 lastUpMbps = (dTx * 8.0) / (dtSec * 1_000_000.0);
 
@@ -428,24 +451,34 @@ public class NetPulseBridge {
                 if (count > 0) {
                     long perDown = dRx / count;
                     long perUp = dTx / count;
+                    long perDownP = dRxP / count;
+                    long perUpP = dTxP / count;
                     double perDownMbps = lastDownMbps / count;
                     double perUpMbps = lastUpMbps / count;
                     for (DeviceState d : activeUnblocked) {
                         d.totalDownBytes += perDown;
                         d.totalUpBytes += perUp;
-                        d.currentDownMbps = round1(perDownMbps);
-                        d.currentUpMbps = round1(perUpMbps);
+                        d.downPackets += perDownP;
+                        d.upPackets += perUpP;
+                        d.currentDownMbps = round2(perDownMbps);
+                        d.currentUpMbps = round2(perUpMbps);
+                        if (d.currentDownMbps > d.peakDownMbps) d.peakDownMbps = d.currentDownMbps;
+                        if (d.currentUpMbps > d.peakUpMbps) d.peakUpMbps = d.currentUpMbps;
                     }
                 }
 
                 lastSampleTimeMs = now;
                 lastRxBytes = rx;
                 lastTxBytes = tx;
+                lastRxPackets = rxP;
+                lastTxPackets = txP;
             }
         } else {
             lastSampleTimeMs = now;
             lastRxBytes = rx;
             lastTxBytes = tx;
+            lastRxPackets = rxP;
+            lastTxPackets = txP;
         }
 
         double totalDownMB = Math.max(0.0, (rx - sessionStartRxBytes) / (1024.0 * 1024.0));
@@ -461,6 +494,10 @@ public class NetPulseBridge {
 
     private static double round1(double val) {
         return Math.round(val * 10.0) / 10.0;
+    }
+
+    private static double round2(double val) {
+        return Math.round(val * 100.0) / 100.0;
     }
 
     /**
@@ -518,10 +555,11 @@ public class NetPulseBridge {
         }
 
         // Metode 4: Pemindaian aktif subnet /24 (bekerja NON-ROOT di Android 10–15!)
-        // Mengirim TCP connect cepat (open / ECONNREFUSED = perangkat hidup!), ICMP, SSDP, & NetBIOS
+        // Mengirim TCP connect cepat, ICMP, mDNS DNS-SD, SSDP, & NetBIOS
         if (info.subnetPrefix != null && !info.subnetPrefix.isEmpty()) {
             wakeSubnetWithMdns(info);
             probeSubnetActive(info, foundByIp);
+            discoverMdnsNames(info, foundByIp);
             discoverSsdpDevices(info, foundByIp);
 
             // Panen ulang ARP & neighbor setelah probe agar perangkat yang diam/firewall tetap tertangkap
@@ -533,7 +571,7 @@ public class NetPulseBridge {
             }
         }
 
-        // Perkaya identitas perangkat aktif via NetBIOS (Windows PC) jika nama belum diketahui
+        // Perkaya identitas perangkat aktif via DHCP, NetBIOS (Windows PC), & banner Cast/HTTP
         for (DiscoveredClient c : foundByIp.values()) {
             String dhcpName = dhcpNames.get(c.ip);
             if ((c.hostname == null || c.hostname.isEmpty()) && dhcpName != null && !dhcpName.isEmpty()) {
@@ -542,6 +580,15 @@ public class NetPulseBridge {
             if (c.hostname == null || c.hostname.isEmpty()) {
                 String nbName = queryNetBiosName(c.ip, info);
                 if (!nbName.isEmpty()) c.hostname = nbName;
+            }
+            if (!c.openPorts.isEmpty()) {
+                String banner = grabDeviceBanner(c.ip, c.openPorts, info);
+                if (!banner.isEmpty()) {
+                    if (c.ssdpInfo == null || c.ssdpInfo.isEmpty()) c.ssdpInfo = banner;
+                    if ((c.hostname == null || c.hostname.isEmpty()) && !banner.toLowerCase(Locale.US).contains("/")) {
+                        c.hostname = banner;
+                    }
+                }
             }
         }
 
@@ -553,12 +600,36 @@ public class NetPulseBridge {
             String key = (c.mac != null && !c.mac.equals("-") && isValidMac(c.mac)) ? c.mac : c.ip;
             seenKeys.add(key);
 
-            String resolvedName = (c.hostname != null && !c.hostname.isEmpty())
+            String rawName = (c.hostname != null && !c.hostname.isEmpty())
                 ? c.hostname
                 : resolveDeviceName(c.ip);
             String vendor = MacOuiDatabase.lookupVendor(c.mac);
-            String inferredType = MacOuiDatabase.inferDeviceType(resolvedName, vendor, c.openPorts);
-            String fingerprint = MacOuiDatabase.inferFingerprintLabel(vendor, c.openPorts, c.ssdpInfo, resolvedName);
+            String brandFromName = MacOuiDatabase.extractBrandFromName(rawName);
+            if (brandFromName.isEmpty()) brandFromName = MacOuiDatabase.extractBrandFromName(c.ssdpInfo);
+            String brand = !brandFromName.isEmpty()
+                ? brandFromName
+                : (!vendor.isEmpty() && !vendor.startsWith("MAC Acak") ? vendor : "");
+
+            // Jika belum ketemu merek tapi port khas terbuka, beri label merek/tipe yang jelas
+            if (brand.isEmpty()) {
+                if (c.openPorts.contains(62078) || c.openPorts.contains(7000)) brand = "Apple / iPhone";
+                else if (c.openPorts.contains(445) || c.openPorts.contains(139) || c.openPorts.contains(3389)) brand = "PC / Laptop Windows";
+                else if (c.openPorts.contains(8008) || c.openPorts.contains(8009)) brand = "Smart TV / Chromecast";
+            }
+
+            // Susun nama tampil yang deskriptif (hindari hanya angka jika merek terdeteksi)
+            String suffix = c.ip.contains(".") ? c.ip.substring(c.ip.lastIndexOf('.') + 1) : c.ip;
+            String displayName = rawName;
+            if (rawName.startsWith("Perangkat #")) {
+                displayName = !brand.isEmpty()
+                    ? brand + " (." + suffix + ")"
+                    : "HP / Perangkat (." + suffix + ")";
+            } else if (!brand.isEmpty() && !rawName.toLowerCase(Locale.US).contains(brand.toLowerCase(Locale.US))) {
+                displayName = brand + " · " + rawName;
+            }
+
+            String inferredType = MacOuiDatabase.inferDeviceType(displayName, brand.isEmpty() ? vendor : brand, c.openPorts);
+            String fingerprint = MacOuiDatabase.inferFingerprintLabel(brand.isEmpty() ? vendor : brand, c.openPorts, c.ssdpInfo, displayName);
 
             DeviceState existing = activeDevices.get(key);
             if (existing == null) {
@@ -581,8 +652,9 @@ public class NetPulseBridge {
                 state.firstSeenMs = now;
                 state.lastSeenMs = now;
                 state.missedScans = 0;
-                state.name = resolvedName;
+                state.name = displayName;
                 state.vendor = vendor;
+                state.brand = brand;
                 state.fingerprint = fingerprint;
                 state.type = inferredType;
                 activeDevices.put(key, state);
@@ -592,7 +664,7 @@ public class NetPulseBridge {
                     "Tersambung",
                     "Perangkat tertaut ke hotspot (" + c.ip
                         + (state.mac.equals("-") ? "" : " · " + state.mac)
-                        + (!fingerprint.startsWith("Belum ") ? " · " + fingerprint : "") + ")",
+                        + (!brand.isEmpty() ? " · " + brand : "") + ")",
                     c.method,
                     formatDataSmart(0)
                 );
@@ -601,11 +673,15 @@ public class NetPulseBridge {
                 if (c.mac != null && isValidMac(c.mac)) {
                     existing.mac = c.mac;
                 }
-                if (existing.name.startsWith("Perangkat #") && !resolvedName.startsWith("Perangkat #")) {
-                    existing.name = resolvedName;
+                if ((existing.name.startsWith("Perangkat #") || existing.name.startsWith("HP / Perangkat"))
+                        && !displayName.startsWith("HP / Perangkat")) {
+                    existing.name = displayName;
                 }
                 if (!vendor.isEmpty()) {
                     existing.vendor = vendor;
+                }
+                if (!brand.isEmpty()) {
+                    existing.brand = brand;
                 }
                 if (!fingerprint.startsWith("Belum ") || existing.fingerprint == null || existing.fingerprint.isEmpty()) {
                     existing.fingerprint = fingerprint;
@@ -887,6 +963,150 @@ public class NetPulseBridge {
         }
     }
 
+    /**
+     * Mengirim kueri mDNS DNS-SD (UDP 5353) ke broadcast subnet agar perangkat seperti
+     * iPhone, Mac, Samsung/Android TV, Chromecast, & PC membalas nama asli perangkatnya (non-root).
+     */
+    private static void discoverMdnsNames(HotspotInfo info, Map<String, DiscoveredClient> foundByIp) {
+        DatagramSocket socket = null;
+        try {
+            if (info.gateway != null && !info.gateway.isEmpty()) {
+                socket = new DatagramSocket(new InetSocketAddress(InetAddress.getByName(info.gateway), 0));
+            } else {
+                socket = new DatagramSocket();
+            }
+            socket.setSoTimeout(300);
+            String[] services = {
+                "_device-info._tcp.local",
+                "_googlecast._tcp.local",
+                "_airplay._tcp.local",
+                "_companion-link._tcp.local"
+            };
+            InetAddress mdnsAddr = InetAddress.getByName("224.0.0.251");
+            for (String svc : services) {
+                byte[] pkt = buildMdnsPtrQuery(svc);
+                socket.send(new DatagramPacket(pkt, pkt.length, mdnsAddr, 5353));
+            }
+            long end = System.currentTimeMillis() + 600;
+            byte[] buf = new byte[1024];
+            while (System.currentTimeMillis() < end) {
+                DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                socket.receive(resp);
+                String senderIp = resp.getAddress() != null ? resp.getAddress().getHostAddress() : "";
+                if (!isValidIp(senderIp, info)) continue;
+                String extracted = extractReadableNameFromDns(buf, resp.getLength());
+                putClient(foundByIp, senderIp, "-", info.iface, "mDNS");
+                DiscoveredClient client = foundByIp.get(senderIp);
+                if (client != null && !extracted.isEmpty() && (client.hostname == null || client.hostname.isEmpty())) {
+                    client.hostname = extracted;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (socket != null) socket.close();
+        }
+    }
+
+    private static byte[] buildMdnsPtrQuery(String serviceName) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        // Header DNS standar: ID=0, Flags=0, QDCOUNT=1, AN/NS/AR=0
+        out.write(0); out.write(0); out.write(0); out.write(0);
+        out.write(0); out.write(1); out.write(0); out.write(0);
+        out.write(0); out.write(0); out.write(0); out.write(0);
+        for (String label : serviceName.split("\\.")) {
+            byte[] b = label.getBytes(StandardCharsets.UTF_8);
+            out.write(b.length);
+            out.write(b, 0, b.length);
+        }
+        out.write(0); // terminator
+        out.write(0); out.write(12); // QTYPE = PTR
+        out.write(0); out.write(1);  // QCLASS = IN
+        return out.toByteArray();
+    }
+
+    private static String extractReadableNameFromDns(byte[] buf, int len) {
+        StringBuilder best = new StringBuilder();
+        int i = 12;
+        while (i < len - 1) {
+            int segLen = buf[i] & 0xFF;
+            if (segLen >= 3 && segLen <= 40 && i + segLen < len) {
+                boolean printable = true;
+                StringBuilder tok = new StringBuilder();
+                for (int j = 1; j <= segLen; j++) {
+                    char ch = (char) (buf[i + j] & 0xFF);
+                    if (ch >= 32 && ch <= 126) tok.append(ch);
+                    else { printable = false; break; }
+                }
+                if (printable) {
+                    String s = tok.toString().trim();
+                    String lower = s.toLowerCase(Locale.US);
+                    if (!lower.equals("local") && !lower.startsWith("_") && !lower.equals("tcp") && !lower.equals("udp")) {
+                        if (!MacOuiDatabase.extractBrandFromName(s).isEmpty() || (s.length() > best.length() && s.matches(".*[A-Za-z]{3,}.*"))) {
+                            best.setLength(0);
+                            best.append(s);
+                            if (!MacOuiDatabase.extractBrandFromName(s).isEmpty()) return s;
+                        }
+                    }
+                }
+            }
+            i++;
+        }
+        return best.toString();
+    }
+
+    private static String grabDeviceBanner(String ip, Set<Integer> openPorts, HotspotInfo info) {
+        InetAddress bindAddr = null;
+        try {
+            if (info.gateway != null && !info.gateway.isEmpty()) bindAddr = InetAddress.getByName(info.gateway);
+        } catch (Exception ignored) {
+        }
+        // 1. Jika port Chromecast / Google TV (8008) terbuka, baca nama perangkat
+        if (openPorts.contains(8008)) {
+            Socket sock = null;
+            try {
+                sock = new Socket();
+                if (bindAddr != null) try { sock.bind(new InetSocketAddress(bindAddr, 0)); } catch (Exception ignored) {}
+                sock.connect(new InetSocketAddress(ip, 8008), 250);
+                sock.setSoTimeout(300);
+                sock.getOutputStream().write(("GET /setup/eureka_info HTTP/1.0\r\nHost: " + ip + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                BufferedReader br = new BufferedReader(new InputStreamReader(sock.getInputStream()));
+                StringBuilder body = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null && body.length() < 1500) body.append(line);
+                java.util.regex.Matcher m = Pattern.compile("\"name\"\\s*:\\s*\"([^\"]{2,40})\"").matcher(body.toString());
+                if (m.find()) return m.group(1);
+            } catch (Exception ignored) {
+            } finally {
+                if (sock != null) try { sock.close(); } catch (Exception ignored) {}
+            }
+        }
+        // 2. Cek header HTTP Server pada port 80 atau 7000 (AirPlay)
+        int[] httpPorts = {7000, 80};
+        for (int p : httpPorts) {
+            if (!openPorts.contains(p)) continue;
+            Socket sock = null;
+            try {
+                sock = new Socket();
+                if (bindAddr != null) try { sock.bind(new InetSocketAddress(bindAddr, 0)); } catch (Exception ignored) {}
+                sock.connect(new InetSocketAddress(ip, p), 220);
+                sock.setSoTimeout(260);
+                sock.getOutputStream().write(("HEAD / HTTP/1.0\r\nHost: " + ip + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                BufferedReader br = new BufferedReader(new InputStreamReader(sock.getInputStream()));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.toLowerCase(Locale.US).startsWith("server:")) {
+                        String val = line.substring(7).trim();
+                        if (!val.isEmpty()) return val.length() > 40 ? val.substring(0, 40) : val;
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (sock != null) try { sock.close(); } catch (Exception ignored) {}
+            }
+        }
+        return "";
+    }
+
     private static void parseIpNeigh(String output, HotspotInfo info, Map<String, DiscoveredClient> out, String method) {
         if (output == null || output.isEmpty()) return;
         String[] lines = output.split("\n");
@@ -1029,6 +1249,7 @@ public class NetPulseBridge {
                 obj.put("ip", d.ip);
                 obj.put("mac", d.mac);
                 obj.put("vendor", d.vendor != null ? d.vendor : "");
+                obj.put("brand", d.brand != null ? d.brand : "");
                 obj.put("fingerprint", d.fingerprint != null ? d.fingerprint : "");
                 obj.put("connectedTimestamp", d.firstSeenMs);
                 obj.put("connectedAtText", formatWaktuWib(d.firstSeenMs));
@@ -1036,10 +1257,18 @@ public class NetPulseBridge {
                 obj.put("currentApp", d.detectMethod != null ? d.detectMethod : "Tersambung");
                 obj.put("currentDesc", "Terhubung ke hotspot");
                 obj.put("currentDomain", d.iface != null && !d.iface.isEmpty() ? d.iface : lastIfaceName);
-                obj.put("currentDownMbps", round1(d.currentDownMbps));
-                obj.put("currentUpMbps", round1(d.currentUpMbps));
+                obj.put("currentDownMbps", round2(d.currentDownMbps));
+                obj.put("currentUpMbps", round2(d.currentUpMbps));
+                obj.put("peakDownMbps", round2(d.peakDownMbps));
+                obj.put("peakUpMbps", round2(d.peakUpMbps));
+                obj.put("totalDownBytes", d.totalDownBytes);
+                obj.put("totalUpBytes", d.totalUpBytes);
+                obj.put("downPackets", d.downPackets);
+                obj.put("upPackets", d.upPackets);
                 obj.put("totalDownMB", d.totalDownBytes / (1024.0 * 1024.0));
                 obj.put("totalUpMB", d.totalUpBytes / (1024.0 * 1024.0));
+                long durSec = Math.max(1L, (System.currentTimeMillis() - d.firstSeenMs) / 1000L);
+                obj.put("avgKBps", round1(((d.totalDownBytes + d.totalUpBytes) / 1024.0) / durSec));
                 obj.put("history", new JSONArray());
                 arr.put(obj);
             }

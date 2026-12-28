@@ -57,6 +57,10 @@ function normalizeDevice(raw: Record<string, unknown>, idx: number): NetPulseDev
       typeof raw.vendor === 'string' && raw.vendor.length > 0
         ? raw.vendor
         : lookupMacVendor(String(raw.mac ?? '')),
+    brand:
+      typeof raw.brand === 'string' && raw.brand.length > 0
+        ? raw.brand
+        : undefined,
     fingerprint:
       typeof raw.fingerprint === 'string' && raw.fingerprint.length > 0
         ? raw.fingerprint
@@ -65,10 +69,17 @@ function normalizeDevice(raw: Record<string, unknown>, idx: number): NetPulseDev
     connectedAtText,
     blocked: Boolean(raw.blocked),
     currentApp: String(raw.currentApp ?? raw.app ?? 'Tidak diketahui'),
-    currentDesc: String(raw.currentDesc ?? raw.desc ?? 'Menunggu inspeksi DNS / SNI'),
+    currentDesc: String(raw.currentDesc ?? raw.desc ?? 'Menunggu pemindaian'),
     currentDomain: String(raw.currentDomain ?? raw.domain ?? '-'),
     currentDownMbps: Number(raw.currentDownMbps ?? 0),
     currentUpMbps: Number(raw.currentUpMbps ?? 0),
+    peakDownMbps: typeof raw.peakDownMbps === 'number' ? raw.peakDownMbps : Number(raw.currentDownMbps ?? 0),
+    peakUpMbps: typeof raw.peakUpMbps === 'number' ? raw.peakUpMbps : Number(raw.currentUpMbps ?? 0),
+    totalDownBytes: typeof raw.totalDownBytes === 'number' ? raw.totalDownBytes : Math.round(Number(raw.totalDownMB ?? 0) * 1024 * 1024),
+    totalUpBytes: typeof raw.totalUpBytes === 'number' ? raw.totalUpBytes : Math.round(Number(raw.totalUpMB ?? 0) * 1024 * 1024),
+    downPackets: typeof raw.downPackets === 'number' ? raw.downPackets : 0,
+    upPackets: typeof raw.upPackets === 'number' ? raw.upPackets : 0,
+    avgKBps: typeof raw.avgKBps === 'number' ? raw.avgKBps : 0,
     totalDownMB: Number(raw.totalDownMB ?? 0),
     totalUpMB: Number(raw.totalUpMB ?? 0),
     history: Array.isArray(raw.history) ? raw.history : [],

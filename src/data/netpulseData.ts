@@ -14,6 +14,7 @@ export interface NetPulseDevice {
   ip: string;
   mac: string;
   vendor?: string;
+  brand?: string;
   fingerprint?: string;
   connectedTimestamp: number;
   connectedAtText: string;
@@ -23,6 +24,13 @@ export interface NetPulseDevice {
   currentDomain: string;
   currentDownMbps: number;
   currentUpMbps: number;
+  peakDownMbps?: number;
+  peakUpMbps?: number;
+  totalDownBytes?: number;
+  totalUpBytes?: number;
+  downPackets?: number;
+  upPackets?: number;
+  avgKBps?: number;
   totalDownMB: number;
   totalUpMB: number;
   history: DeviceHistoryItem[];
@@ -81,8 +89,23 @@ export function formatDurasi(startTimeMs: number, nowMs: number = Date.now()): s
 export function formatDataSize(mb: number): string {
   const safeMb = Math.max(0, Number.isFinite(mb) ? mb : 0);
   if (safeMb >= 1024) return `${(safeMb / 1024).toFixed(2)} GB`;
-  if (safeMb >= 1) return `${safeMb.toFixed(1)} MB`;
+  if (safeMb >= 1) return `${safeMb.toFixed(2)} MB`;
   return `${Math.round(safeMb * 1024)} KB`;
+}
+
+export function formatBytesExact(bytes: number): string {
+  const b = Math.max(0, Math.round(Number.isFinite(bytes) ? bytes : 0));
+  if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${b} B`;
+}
+
+export function formatSpeedSmart(mbps: number): string {
+  const m = Math.max(0, Number.isFinite(mbps) ? mbps : 0);
+  if (m >= 1) return `${m.toFixed(2)} Mbps`;
+  const kbps = (m * 1000) / 8;
+  return `${kbps.toFixed(0)} KB/s`;
 }
 
 export function getAppTextColor(appName: string): string {

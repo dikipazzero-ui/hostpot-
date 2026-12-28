@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   NetPulseDevice,
+  formatBytesExact,
   formatDataSize,
   formatDurasi,
+  formatSpeedSmart,
 } from '../data/netpulseData';
+import { BRAND_PRESETS } from '../data/macOuiDb';
 import {
   MechaChipIcon,
   MechaCloseIcon,
@@ -12,16 +15,65 @@ import {
   MechaUnitIcon,
 } from './TransformerIcons';
 
+export interface CustomDeviceLabel {
+  name: string;
+  brand: string;
+}
+
 /* -------------------------------------------------------------------------- */
-/* MODAL 1: DETAIL PERANGKAT & RIWAYAT KHUSUS PERANGKAT                       */
+/* MODAL 1: DETAIL PERANGKAT, KONSUMSI DATA RINCI & LABEL MEREK               */
 /* -------------------------------------------------------------------------- */
 interface DeviceDetailModalProps {
   device: NetPulseDevice | null;
+  totalHotspotMB: number;
+  customLabel?: CustomDeviceLabel;
+  onSaveLabel: (deviceKey: string, label: CustomDeviceLabel | null) => void;
   onClose: () => void;
 }
 
-export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, onClose }) => {
+export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({
+  device,
+  totalHotspotMB,
+  customLabel,
+  onSaveLabel,
+  onClose,
+}) => {
+  const [labelName, setLabelName] = useState('');
+  const [labelBrand, setLabelBrand] = useState('');
+
+  useEffect(() => {
+    if (device) {
+      setLabelName(customLabel?.name ?? '');
+      setLabelBrand(customLabel?.brand ?? device.brand ?? '');
+    }
+  }, [device, customLabel]);
+
   if (!device) return null;
+
+  const deviceKey = device.mac && device.mac !== '-' ? device.mac : device.ip;
+  const downBytes = device.totalDownBytes ?? Math.round(device.totalDownMB * 1024 * 1024);
+  const upBytes = device.totalUpBytes ?? Math.round(device.totalUpMB * 1024 * 1024);
+  const totalBytes = downBytes + upBytes;
+  const totalMB = device.totalDownMB + device.totalUpMB;
+  const downPct = totalBytes > 0 ? Math.round((downBytes / totalBytes) * 100) : 0;
+  const upPct = totalBytes > 0 ? 100 - downPct : 0;
+  const hotspotPct =
+    totalHotspotMB > 0 ? Math.min(100, Math.round((totalMB / totalHotspotMB) * 100)) : 0;
+  const avgKBps = device.avgKBps ?? 0;
+  const avgMBPerMin = (avgKBps * 60) / 1024;
+  const shownName = customLabel?.name || device.name;
+  const shownBrand = customLabel?.brand || device.brand || device.vendor || '';
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = labelName.trim();
+    const cleanBrand = labelBrand.trim();
+    if (!cleanName && !cleanBrand) {
+      onSaveLabel(deviceKey, null);
+    } else {
+      onSaveLabel(deviceKey, { name: cleanName, brand: cleanBrand });
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
@@ -32,9 +84,11 @@ export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, on
               <MechaUnitIcon type={device.type} className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display font-bold text-white text-base truncate">{device.name}</h3>
+              <h3 className="font-display font-bold text-white text-base truncate">{shownName}</h3>
               <p className="text-xs font-mono text-slate-400 truncate tabular-nums">
-                {device.ip} · {device.mac}
+                {device.ip}
+                {device.mac && device.mac !== '-' ? ` · ${device.mac}` : ''}
+                {shownBrand ? ` · ${shownBrand}` : ''}
               </p>
             </div>
           </div>
@@ -49,18 +103,81 @@ export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, on
         </div>
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-          <div className="tf-panel-sm p-4 text-center">
-            <span className="text-xs font-display font-semibold text-slate-400 block">
-              Total Data Dipakai
-            </span>
-            <p className="font-display text-3xl font-bold text-[var(--tf-secondary)] mt-1 tabular-nums">
-              {formatDataSize(device.totalDownMB + device.totalUpMB)}
-            </p>
-            <p className="text-xs font-mono text-slate-300 mt-1 tabular-nums">
-              ↓ {formatDataSize(device.totalDownMB)} · ↑ {formatDataSize(device.totalUpMB)}
-            </p>
+          {/* Ringkasan Konsumsi Data Rinci */}
+          <div className="tf-panel-sm p-4 space-y-3">
+            <div className="text-center">
+              <span className="text-xs font-display font-semibold text-slate-400 block">
+                Total Data Dipakai
+              </span>
+              <p className="font-display text-3xl font-bold text-[var(--tf-secondary)] mt-1 tabular-nums">
+                {formatDataSize(totalMB)}
+              </p>
+              <p className="text-[11px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                {formatBytesExact(totalBytes)} ({totalBytes.toLocaleString('id-ID')} byte)
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-slate-400">Porsi dari total hotspot</span>
+                <span className="text-[var(--tf-gold)] tabular-nums">{hotspotPct}%</span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-[var(--tf-secondary)] transition-all duration-300"
+                  style={{ width: `${hotspotPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1 text-xs font-mono tabular-nums">
+              <div className="bg-slate-950/60 border border-slate-800/80 p-2.5">
+                <span className="text-[10px] text-slate-400 block">Download (↓ {downPct}%)</span>
+                <span className="text-slate-100 font-semibold block mt-0.5">
+                  {formatBytesExact(downBytes)}
+                </span>
+                {(device.downPackets ?? 0) > 0 && (
+                  <span className="text-[10px] text-slate-500 block">
+                    {(device.downPackets ?? 0).toLocaleString('id-ID')} paket
+                  </span>
+                )}
+              </div>
+              <div className="bg-slate-950/60 border border-slate-800/80 p-2.5">
+                <span className="text-[10px] text-slate-400 block">Upload (↑ {upPct}%)</span>
+                <span className="text-[var(--tf-gold)] font-semibold block mt-0.5">
+                  {formatBytesExact(upBytes)}
+                </span>
+                {(device.upPackets ?? 0) > 0 && (
+                  <span className="text-[10px] text-slate-500 block">
+                    {(device.upPackets ?? 0).toLocaleString('id-ID')} paket
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-[11px] font-mono tabular-nums">
+              <div>
+                <span className="text-slate-400 block">Kecepatan saat ini</span>
+                <span className="text-slate-100">
+                  ↓ {formatSpeedSmart(device.currentDownMbps)} · ↑ {formatSpeedSmart(device.currentUpMbps)}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Kecepatan puncak</span>
+                <span className="text-emerald-400">
+                  ↓ {formatSpeedSmart(device.peakDownMbps ?? device.currentDownMbps)}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-400">Rata-rata konsumsi: </span>
+                <span className="text-[var(--tf-secondary)] font-semibold">
+                  {avgKBps.toFixed(1)} KB/detik ({avgMBPerMin.toFixed(2)} MB/menit)
+                </span>
+              </div>
+            </div>
           </div>
 
+          {/* Info Koneksi & Identifikasi */}
           <div className="tf-panel-sm grid grid-cols-2 gap-3 p-3.5 text-xs">
             <div>
               <span className="text-slate-400 block">Tanggal &amp; waktu tertaut</span>
@@ -81,25 +198,72 @@ export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, on
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Sumber deteksi</span>
+              <span className="text-slate-400 block">Metode deteksi</span>
               <span className="text-[var(--tf-gold)] font-mono font-medium mt-0.5 block">
                 {device.currentApp || 'Scan Jaringan'}
               </span>
             </div>
             <div className="col-span-2 pt-2 border-t border-slate-700/60">
-              <span className="text-slate-400 block">Merek / Identifikasi perangkat</span>
+              <span className="text-slate-400 block">Merek / Identifikasi otomatis</span>
               <span className="text-[var(--tf-secondary)] font-mono font-medium mt-0.5 block">
-                {device.fingerprint || device.vendor || 'Belum teridentifikasi (Non-Root / MAC Acak)'}
+                {device.brand || device.fingerprint || device.vendor || 'Belum terdeteksi otomatis (Non-Root / MAC Acak)'}
               </span>
             </div>
           </div>
 
-          <div className="tf-panel-sm p-3.5 text-xs flex items-center justify-between gap-2">
-            <span className="text-slate-400">Kecepatan saat ini</span>
-            <span className="font-mono text-slate-100 tabular-nums">
-              ↓ {device.currentDownMbps.toFixed(1)} Mbps · ↑ {device.currentUpMbps.toFixed(1)} Mbps
+          {/* Beri Nama & Merek Khusus (disimpan permanen di perangkat) */}
+          <form onSubmit={handleSave} className="tf-panel-sm p-3.5 space-y-2.5 text-xs">
+            <span className="font-display font-semibold text-white block">
+              Beri Nama &amp; Merek Perangkat (Tersimpan Permanen)
             </span>
-          </div>
+            <input
+              type="text"
+              value={labelName}
+              onChange={(e) => setLabelName(e.target.value)}
+              placeholder="Contoh: HP Adik / iPhone Ayah"
+              className="tf-input w-full px-3 py-2 text-xs text-white focus:outline-none"
+            />
+            <input
+              type="text"
+              value={labelBrand}
+              onChange={(e) => setLabelBrand(e.target.value)}
+              placeholder="Merek (misal: Samsung, OPPO, Apple)"
+              className="tf-input w-full px-3 py-2 text-xs text-white focus:outline-none"
+            />
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {BRAND_PRESETS.slice(0, 10).map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => setLabelBrand(b)}
+                  className={`px-2 py-1 text-[10px] font-medium border cursor-pointer transition ${
+                    labelBrand === b
+                      ? 'bg-[var(--tf-secondary)] text-slate-950 border-[var(--tf-secondary)] font-bold'
+                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-[var(--tf-secondary-border)]'
+                  }`}
+                >
+                  {b}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {customLabel && (
+                <button
+                  type="button"
+                  onClick={() => onSaveLabel(deviceKey, null)}
+                  className="tf-btn px-3 py-1.5 text-[11px] bg-slate-900 text-rose-300 border border-rose-500/30 hover:bg-rose-500/15 cursor-pointer"
+                >
+                  Reset Label
+                </button>
+              )}
+              <button
+                type="submit"
+                className="tf-btn px-3.5 py-1.5 text-[11px] font-display font-bold bg-[var(--tf-secondary)] text-slate-950 hover:brightness-110 cursor-pointer"
+              >
+                Simpan Label
+              </button>
+            </div>
+          </form>
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-800/80 bg-slate-950/60 flex justify-end">
