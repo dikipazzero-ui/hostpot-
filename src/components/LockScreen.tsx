@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FactionEmblem, MechaCloseIcon, TransformerFaction } from './TransformerIcons';
+import { MechaCloseIcon, TransformerFaction } from './TransformerIcons';
 
 interface LockScreenProps {
   visible: boolean;
@@ -115,6 +115,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, facti
   return (
     <div
       id="lock-screen"
+      data-faction={faction}
       className="fixed inset-0 z-50 bg-[var(--tf-bg)]/88 backdrop-blur-md flex flex-col items-center justify-center p-5 tf-hex-backdrop"
     >
       <div className="tf-panel tf-scan-bar max-w-sm w-full px-6 py-7 flex flex-col items-center text-center">
@@ -146,8 +147,12 @@ export const LockScreen: React.FC<LockScreenProps> = ({ visible, savedPin, facti
               strokeDasharray="24 10"
             />
           </svg>
-          <div className="tf-hex w-16 h-16 tf-bg-primary-soft border border-[var(--tf-primary-border)] flex items-center justify-center tf-emblem-float shadow-lg">
-            <FactionEmblem faction={faction} className="w-10 h-10 text-[var(--tf-primary)]" />
+          <div className="tf-hex w-16 h-16 bg-black border border-[var(--tf-primary-border)] flex items-center justify-center overflow-hidden tf-emblem-float shadow-lg">
+            <img
+              src="/assets/app-icon.png"
+              alt="HOSTPOT+"
+              className="w-full h-full object-cover"
+            />
           </div>
         </div>
 

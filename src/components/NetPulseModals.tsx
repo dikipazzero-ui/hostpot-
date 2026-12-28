@@ -49,9 +49,21 @@ export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, on
         </div>
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+          <div className="tf-panel-sm p-4 text-center">
+            <span className="text-xs font-display font-semibold text-slate-400 block">
+              Total Data Dipakai
+            </span>
+            <p className="font-display text-3xl font-bold text-[var(--tf-secondary)] mt-1 tabular-nums">
+              {formatDataSize(device.totalDownMB + device.totalUpMB)}
+            </p>
+            <p className="text-xs font-mono text-slate-300 mt-1 tabular-nums">
+              ↓ {formatDataSize(device.totalDownMB)} · ↑ {formatDataSize(device.totalUpMB)}
+            </p>
+          </div>
+
           <div className="tf-panel-sm grid grid-cols-2 gap-3 p-3.5 text-xs">
             <div>
-              <span className="text-slate-400 block">Waktu tertaut</span>
+              <span className="text-slate-400 block">Tanggal &amp; waktu tertaut</span>
               <span className="text-slate-100 font-mono font-medium mt-0.5 block tabular-nums">
                 {device.connectedAtText}
               </span>
@@ -63,63 +75,30 @@ export const DeviceDetailModal: React.FC<DeviceDetailModalProps> = ({ device, on
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Total download</span>
-              <span className="text-[var(--tf-secondary)] font-mono font-semibold mt-0.5 block tabular-nums">
-                {formatDataSize(device.totalDownMB)}
+              <span className="text-slate-400 block">Status koneksi</span>
+              <span className={`font-semibold mt-0.5 block ${device.blocked ? 'text-rose-400' : 'text-emerald-400'}`}>
+                {device.blocked ? 'Diblokir' : 'Aktif tersambung'}
               </span>
             </div>
             <div>
-              <span className="text-slate-400 block">Total upload</span>
-              <span className="text-[var(--tf-gold)] font-mono font-semibold mt-0.5 block tabular-nums">
-                {formatDataSize(device.totalUpMB)}
+              <span className="text-slate-400 block">Sumber deteksi</span>
+              <span className="text-[var(--tf-gold)] font-mono font-medium mt-0.5 block">
+                {device.currentApp || 'Scan Jaringan'}
+              </span>
+            </div>
+            <div className="col-span-2 pt-2 border-t border-slate-700/60">
+              <span className="text-slate-400 block">Merek / Identifikasi perangkat</span>
+              <span className="text-[var(--tf-secondary)] font-mono font-medium mt-0.5 block">
+                {device.fingerprint || device.vendor || 'Belum teridentifikasi (Non-Root / MAC Acak)'}
               </span>
             </div>
           </div>
 
-          <div className="tf-panel-sm p-3.5 tf-bg-secondary-soft border">
-            <span className="text-xs font-display font-semibold text-[var(--tf-secondary)] block mb-1">
-              Aplikasi aktif saat ini
+          <div className="tf-panel-sm p-3.5 text-xs flex items-center justify-between gap-2">
+            <span className="text-slate-400">Kecepatan saat ini</span>
+            <span className="font-mono text-slate-100 tabular-nums">
+              ↓ {device.currentDownMbps.toFixed(1)} Mbps · ↑ {device.currentUpMbps.toFixed(1)} Mbps
             </span>
-            <p className="text-sm font-display font-bold text-white">
-              {device.blocked
-                ? 'Diblokir — Tidak ada lalu lintas data'
-                : `${device.currentApp} — ${device.currentDesc}`}
-            </p>
-            <p className="text-xs font-mono text-slate-300 mt-1">
-              {device.blocked
-                ? 'Firewall rule: DROP ALL'
-                : `Domain tujuan: ${device.currentDomain}`}
-            </p>
-          </div>
-
-          <div>
-            <h4 className="font-display text-xs font-semibold text-slate-300 mb-2">
-              Riwayat aplikasi dibuka perangkat ini
-            </h4>
-            {device.history.length === 0 ? (
-              <p className="tf-panel-sm text-xs text-slate-400 p-3 text-center">
-                Belum ada riwayat aplikasi yang tercatat dari bridge.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {device.history.map((item, idx) => (
-                  <div
-                    key={`${item.time}-${idx}`}
-                    className="tf-panel-sm p-3 flex items-start justify-between gap-2"
-                  >
-                    <div>
-                      <p className="text-xs font-display font-bold text-white">
-                        {item.app} <span className="font-sans font-normal text-slate-300">— {item.desc}</span>
-                      </p>
-                      <p className="text-[11px] font-mono text-slate-400 mt-0.5">{item.domain}</p>
-                    </div>
-                    <span className="text-[11px] font-mono text-[var(--tf-secondary)] shrink-0 tabular-nums">
-                      {item.time.split(', ')[1] ?? item.time}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
@@ -224,7 +203,7 @@ export const BridgeSettingsModal: React.FC<BridgeSettingsModalProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-200 mb-1.5">
-              URL Server Bridge (Termux Node.js)
+              URL Server Lokal (Opsional / Tidak diperlukan di APK)
             </label>
             <input
               type="url"
@@ -234,7 +213,7 @@ export const BridgeSettingsModal: React.FC<BridgeSettingsModalProps> = ({
               className="tf-input w-full px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none"
             />
             <p className="text-[11px] text-slate-400 mt-1.5">
-              Jalankan file <code className="text-[var(--tf-secondary)] font-mono">termux-bridge/server.js</code> di HP Android Anda, lalu masukkan alamat URL servernya di sini.
+              Di HP Android, <strong className="text-white">HOSTPOT+</strong> berjalan langsung melalui Android Native Bridge tanpa Termux.
             </p>
           </div>
 
@@ -458,16 +437,9 @@ npm install @capacitor/core @capacitor/cli @capacitor/android
 npx cap init "HOSTPOT+" "com.netpulse.hotspot" --web-dir dist
 npx cap add android
 npx cap sync android
-# File native sudah tersedia di android/app/src/main/
+# Seluruh file native sudah tersedia di android/app/src/main/
 # Build APK via Gradle:
 cd android && ./gradlew assembleDebug`;
-
-const CODE_TERMUX_RUN = `pkg install nodejs tsu
-cd termux-bridge
-npm init -y && npm install express cors
-su -c "node server.js"
-# Server berjalan di http://127.0.0.1:3000
-# Masukkan URL tersebut pada tombol "Koneksi Bridge" di HOSTPOT+`;
 
 interface ApkGuideModalProps {
   open: boolean;
@@ -476,8 +448,6 @@ interface ApkGuideModalProps {
 }
 
 export const ApkGuideModal: React.FC<ApkGuideModalProps> = ({ open, onClose, onNotify }) => {
-  const [activeTab, setActiveTab] = useState<'apk' | 'termux'>('apk');
-
   if (!open) return null;
 
   const copyCode = async (text: string) => {
@@ -505,10 +475,10 @@ export const ApkGuideModal: React.FC<ApkGuideModalProps> = ({ open, onClose, onN
             </div>
             <div>
               <h3 className="font-display font-bold text-white text-base">
-                Panduan Menjalankan di Android
+                Panduan APK Android (Tanpa Termux)
               </h3>
               <p className="text-xs text-slate-400">
-                Kompilasi APK dengan Capacitor &amp; hubungkan ke Termux Bridge / Native WebView
+                Berjalan langsung di HP Android &amp; otomatis membaca perangkat saat hotspot ON
               </p>
             </div>
           </div>
@@ -522,84 +492,40 @@ export const ApkGuideModal: React.FC<ApkGuideModalProps> = ({ open, onClose, onN
           </button>
         </div>
 
-        <div className="flex border-b border-slate-800/80 bg-slate-950/50 px-4 gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('apk')}
-            className={`py-2.5 px-3 text-xs font-display font-semibold border-b-2 cursor-pointer transition-colors ${
-              activeTab === 'apk'
-                ? 'border-[var(--tf-secondary)] text-[var(--tf-secondary)]'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            1. Build APK Android
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('termux')}
-            className={`py-2.5 px-3 text-xs font-display font-semibold border-b-2 cursor-pointer transition-colors ${
-              activeTab === 'termux'
-                ? 'border-[var(--tf-secondary)] text-[var(--tf-secondary)]'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            2. Termux Bridge (Data Asli)
-          </button>
-        </div>
-
         <div className="p-5 overflow-y-auto text-xs sm:text-sm text-slate-200 space-y-4">
-          {activeTab === 'apk' ? (
-            <div className="space-y-3">
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Seluruh file Android native sudah siap di folder{' '}
-                <code className="text-[var(--tf-secondary)] font-mono">android/app/src/main/</code>:
-              </p>
-              <ul className="text-xs font-mono text-slate-300 space-y-1 list-disc pl-5">
-                <li>AndroidManifest.xml</li>
-                <li>java/com/netpulse/hotspot/HotspotAutoStartReceiver.java</li>
-                <li>java/com/netpulse/hotspot/HotspotMonitorService.java</li>
-                <li>java/com/netpulse/hotspot/AntiForceStopAccessibilityService.java</li>
-                <li>res/xml/accessibility_service_config.xml</li>
-              </ul>
-              <div className="flex items-center justify-between pt-2">
-                <span className="font-display font-semibold text-white text-xs">
-                  Perintah Build APK (Capacitor)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyCode(CODE_CAPACITOR)}
-                  className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer"
-                >
-                  Salin Perintah
-                </button>
-              </div>
-              <pre className="tf-panel-sm p-3 font-mono text-[11px] text-[var(--tf-secondary)] overflow-x-auto">
-                {CODE_CAPACITOR}
-              </pre>
+          <div className="tf-panel-sm p-3.5 text-xs text-slate-200 leading-relaxed">
+            <strong className="text-emerald-300 block mb-1">Berjalan Mandiri Tanpa Termux</strong>
+            Cukup pasang APK <strong className="text-white">HOSTPOT+</strong> di HP Android yang menyalakan hotspot. Layanan latar belakang akan selalu siaga tanpa jeda dan otomatis memindai perangkat yang tersambung begitu hotspot dinyalakan.
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Seluruh modul Android native sudah tersedia di{' '}
+              <code className="text-[var(--tf-secondary)] font-mono">android/app/src/main/</code>:
+            </p>
+            <ul className="text-xs font-mono text-slate-300 space-y-1 list-disc pl-5">
+              <li>MainActivity.java &amp; NetPulseBridge.java (Scanner Native)</li>
+              <li>MacOuiDatabase.java (Database Merek Global IEEE OUI)</li>
+              <li>HotspotAutoStartReceiver.java (Otomatis saat Hotspot ON)</li>
+              <li>HotspotMonitorService.java (Berjalan terus tanpa jeda)</li>
+              <li>AntiForceStopAccessibilityService.java</li>
+            </ul>
+            <div className="flex items-center justify-between pt-2">
+              <span className="font-display font-semibold text-white text-xs">
+                Perintah Build APK Manual (Capacitor)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyCode(CODE_CAPACITOR)}
+                className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer"
+              >
+                Salin Perintah
+              </button>
             </div>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-xs text-slate-300 leading-relaxed">
-                File server backend siap pakai tersedia di{' '}
-                <code className="text-emerald-300 font-mono">termux-bridge/server.js</code> untuk membaca perangkat tertaut asli (<code className="font-mono">ip neigh show</code>), pemblokiran (<code className="font-mono">iptables</code>), dan status hotspot.
-              </p>
-              <div className="flex items-center justify-between">
-                <span className="font-display font-semibold text-white text-xs">
-                  Jalankan di Termux (Android Root)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyCode(CODE_TERMUX_RUN)}
-                  className="text-xs text-[var(--tf-secondary)] hover:underline cursor-pointer"
-                >
-                  Salin Perintah
-                </button>
-              </div>
-              <pre className="tf-panel-sm p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto">
-                {CODE_TERMUX_RUN}
-              </pre>
-            </div>
-          )}
+            <pre className="tf-panel-sm p-3 font-mono text-[11px] text-[var(--tf-secondary)] overflow-x-auto">
+              {CODE_CAPACITOR}
+            </pre>
+          </div>
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-800/80 bg-slate-950/60 flex justify-end shrink-0">

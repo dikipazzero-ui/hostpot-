@@ -4,11 +4,13 @@ import {
   NetPulseLog,
   formatWaktuIndonesia,
 } from '../data/netpulseData';
+import { lookupMacVendor } from '../data/macOuiDb';
 
 export interface NativeAndroidBridge {
   getStatus?: () => string;
   getDevices?: () => string;
   getLogs?: () => string;
+  triggerScan?: () => void;
   setDeviceBlocked?: (mac: string, blocked: boolean) => boolean;
   setAutoStart?: (enabled: boolean) => void;
   openAccessibilitySettings?: () => void;
@@ -51,6 +53,14 @@ function normalizeDevice(raw: Record<string, unknown>, idx: number): NetPulseDev
         : 'android',
     ip: String(raw.ip ?? '-'),
     mac: String(raw.mac ?? '-').toUpperCase(),
+    vendor:
+      typeof raw.vendor === 'string' && raw.vendor.length > 0
+        ? raw.vendor
+        : lookupMacVendor(String(raw.mac ?? '')),
+    fingerprint:
+      typeof raw.fingerprint === 'string' && raw.fingerprint.length > 0
+        ? raw.fingerprint
+        : undefined,
     connectedTimestamp: connectedTs,
     connectedAtText,
     blocked: Boolean(raw.blocked),

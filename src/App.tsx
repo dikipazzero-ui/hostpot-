@@ -5,8 +5,6 @@ import {
   formatDataSize,
   formatDurasi,
   formatJamSaja,
-  getAppBadgeBg,
-  getAppTextColor,
 } from './data/netpulseData';
 import {
   fetchBridgeSnapshot,
@@ -17,7 +15,6 @@ import { NetPulseTrafficChart } from './components/NetPulseTrafficChart';
 import { LockScreen } from './components/LockScreen';
 import {
   ApkGuideModal,
-  BridgeSettingsModal,
   DeviceDetailModal,
   PinSettingsModal,
 } from './components/NetPulseModals';
@@ -47,9 +44,8 @@ import {
 const STORAGE_PIN_KEY = 'netpulse_security_pin';
 const STORAGE_AUTOLOCK_KEY = 'netpulse_autolock_enabled';
 const STORAGE_AUTOSTART_KEY = 'netpulse_autostart_enabled';
-const STORAGE_API_URL_KEY = 'netpulse_bridge_url';
-const STORAGE_POLL_MS_KEY = 'netpulse_poll_interval_ms';
 const STORAGE_FACTION_KEY = 'hostpot_tf_faction';
+const POLL_INTERVAL_MS = 3000;
 const MAX_DATA_POINTS = 26;
 
 interface ToastItem {
@@ -90,26 +86,10 @@ export default function App() {
   });
   const [isAppLocked, setIsAppLocked] = useState<boolean>(true);
 
-  // Real Bridge Connection State
+  // Native Android Bridge State
   const isNative = hasNativeBridge();
-  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_API_URL_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [pollIntervalMs, setPollIntervalMs] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(STORAGE_POLL_MS_KEY));
-      return saved >= 1000 ? saved : 3000;
-    } catch {
-      return 3000;
-    }
-  });
   const [bridgeConnected, setBridgeConnected] = useState<boolean>(false);
   const [bridgeError, setBridgeError] = useState<string | undefined>(undefined);
-  const [isMonitoring, setIsMonitoring] = useState<boolean>(true);
 
   // Live Real Telemetry (starts cleanly at 0 / empty)
   const [hotspotEnabled, setHotspotEnabled] = useState<boolean>(false);
@@ -152,9 +132,8 @@ export default function App() {
   // Filters & Modals
   const [searchQuery, setSearchQuery] = useState('');
   const [filterLogDevice, setFilterLogDevice] = useState('ALL');
-  const [filterLogApp, setFilterLogApp] = useState('ALL');
+  const [isScanning, setIsScanning] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
-  const [showBridgeModal, setShowBridgeModal] = useState(false);
   const [showPinSettings, setShowPinSettings] = useState(false);
   const [showApkGuide, setShowApkGuide] = useState(false);
   const [showGuardModal, setShowGuardModal] = useState(false);
@@ -210,35 +189,18 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [autoLockEnabled, lockApplication]);
 
-  // Real data polling function (zero mock/simulation fallback)
-  const pollOnce = useCallback(
-    async (overrideUrl?: string, showFeedback = false) => {
-      const targetUrl = overrideUrl !== undefined ? overrideUrl : apiBaseUrl;
-      const snap = await fetchBridgeSnapshot(targetUrl);
-      const now = new Date();
-      setNowMs(now.getTime());
+  // Real native data polling function (zero mock/simulation fallback)
+  const pollOnce = useCallback(async () => {
+    const snap = await fetchBridgeSnapshot('');
+    const now = new Date();
+    setNowMs(now.getTime());
 
-      setBridgeConnected(snap.connected);
-      setBridgeError(snap.error);
+    setBridgeConnected(snap.connected);
+    setBridgeError(snap.error);
 
-      if (!snap.connected) {
-        if (showFeedback) {
-          showToast(
-            snap.error
-              ? `Gagal terhubung: ${snap.error}`
-              : 'Isi URL Termux Bridge / server backend terlebih dahulu.',
-            'warning'
-          );
-        }
-        return;
-      }
-
-      if (showFeedback) {
-        showToast(
-          `Terhubung ke ${snap.source === 'native' ? 'Android Native Bridge' : 'Server Bridge'}!`,
-          'success'
-        );
-      }
+    if (!snap.connected) {
+      return;
+    }
 
       setDevices(snap.devices);
       setLogs(snap.logs);
@@ -252,6 +214,9 @@ export default function App() {
         }
         if (typeof snap.status.autoStartEnabled === 'boolean') {
           setAutoStartEnabled(snap.status.autoStartEnabled);
+        }
+        if (typeof snap.status.scanning === 'boolean') {
+          setIsScanning(snap.status.scanning);
         }
       } else {
         setHotspotEnabled(snap.devices.length > 0);
@@ -286,22 +251,19 @@ export default function App() {
       setChartLabels((prev) => [...prev.slice(-(MAX_DATA_POINTS - 1)), formatJamSaja(now)]);
       setChartDownData((prev) => [...prev.slice(-(MAX_DATA_POINTS - 1)), +downSum.toFixed(1)]);
       setChartUpData((prev) => [...prev.slice(-(MAX_DATA_POINTS - 1)), +upSum.toFixed(1)]);
-    },
-    [apiBaseUrl, showToast]
-  );
+  }, []);
 
-  // Periodic polling only when monitoring is active & a real bridge is configured
+  // Pemantauan otomatis berjalan terus-menerus tanpa jeda selama hotspot aktif
   useEffect(() => {
-    if (!isMonitoring) return;
-    if (!isNative && !apiBaseUrl.trim()) return;
+    if (!isNative) return;
 
     pollOnce();
     const timer = setInterval(() => {
       pollOnce();
-    }, pollIntervalMs);
+    }, POLL_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [isMonitoring, isNative, apiBaseUrl, pollIntervalMs, pollOnce]);
+  }, [isNative, pollOnce]);
 
   // Derived metrics (uses real status payload speed when available)
   const activeCount = useMemo(() => devices.filter((d) => !d.blocked).length, [devices]);
@@ -315,11 +277,6 @@ export default function App() {
     return +devices.reduce((acc, d) => acc + (d.blocked ? 0 : d.currentUpMbps), 0).toFixed(1);
   }, [devices, liveUpMbps]);
 
-  const uniqueApps = useMemo(
-    () => Array.from(new Set(logs.map((l) => l.app))).filter(Boolean),
-    [logs]
-  );
-
   const filteredDevices = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return devices;
@@ -328,19 +285,28 @@ export default function App() {
         dev.name.toLowerCase().includes(q) ||
         dev.ip.includes(q) ||
         dev.mac.toLowerCase().includes(q) ||
-        dev.currentApp.toLowerCase().includes(q)
+        (dev.vendor || '').toLowerCase().includes(q) ||
+        (dev.fingerprint || '').toLowerCase().includes(q)
     );
   }, [devices, searchQuery]);
 
   const filteredLogs = useMemo(
     () =>
-      logs.filter((log) => {
-        const matchDev = filterLogDevice === 'ALL' || log.deviceName === filterLogDevice;
-        const matchApp = filterLogApp === 'ALL' || log.app === filterLogApp;
-        return matchDev && matchApp;
-      }),
-    [logs, filterLogDevice, filterLogApp]
+      logs.filter((log) => filterLogDevice === 'ALL' || log.deviceName === filterLogDevice),
+    [logs, filterLogDevice]
   );
+
+  const handleManualScan = () => {
+    if (window.NetPulseNative?.triggerScan) {
+      setIsScanning(true);
+      window.NetPulseNative.triggerScan();
+      showToast('Memindai perangkat di jaringan hotspot...', 'info');
+      setTimeout(() => pollOnce(), 2200);
+      setTimeout(() => pollOnce(), 4800);
+    } else {
+      showToast('Fitur pindai langsung aktif saat dibuka dari APK Android.', 'warning');
+    }
+  };
 
   const selectedDevice = useMemo(
     () => devices.find((d) => d.id === selectedDeviceId) ?? null,
@@ -350,20 +316,9 @@ export default function App() {
   const totalQuotaMB = totalDownloadMB + totalUploadMB;
 
   // Handlers
-  const handleToggleMonitoring = () => {
-    setIsMonitoring((prev) => {
-      const next = !prev;
-      showToast(
-        next ? 'Polling pemantauan dilanjutkan.' : 'Polling pemantauan dijeda.',
-        next ? 'success' : 'info'
-      );
-      return next;
-    });
-  };
-
   const handleToggleBlockDevice = async (device: NetPulseDevice) => {
     const willBlock = !device.blocked;
-    const result = await sendBlockDeviceCommand(apiBaseUrl, device, willBlock);
+    const result = await sendBlockDeviceCommand('', device, willBlock);
     if (result.ok) {
       setDevices((prev) =>
         prev.map((d) =>
@@ -380,27 +335,6 @@ export default function App() {
       showToast(result.message, willBlock ? 'warning' : 'success');
     } else {
       showToast(result.message, 'warning');
-    }
-  };
-
-  const handleSaveBridge = (nextUrl: string, nextInterval: number) => {
-    setApiBaseUrl(nextUrl);
-    setPollIntervalMs(nextInterval);
-    try {
-      localStorage.setItem(STORAGE_API_URL_KEY, nextUrl);
-      localStorage.setItem(STORAGE_POLL_MS_KEY, String(nextInterval));
-    } catch {
-      // ignore
-    }
-    if (nextUrl) {
-      pollOnce(nextUrl, true);
-    } else {
-      setBridgeConnected(false);
-      setBridgeError(undefined);
-      setDevices([]);
-      setLogs([]);
-      setHotspotEnabled(false);
-      showToast('URL Bridge dihapus.', 'info');
     }
   };
 
@@ -493,8 +427,12 @@ export default function App() {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
-                  <div className="tf-hex w-11 h-11 tf-bg-primary-soft border border-[var(--tf-primary-border)] flex items-center justify-center glow-prime">
-                    <FactionEmblem faction={faction} className="w-7 h-7 text-[var(--tf-primary)]" />
+                  <div className="tf-hex w-11 h-11 bg-black border border-[var(--tf-primary-border)] flex items-center justify-center overflow-hidden glow-prime">
+                    <img
+                      src="/assets/app-icon.png"
+                      alt="HOSTPOT+"
+                      className="w-full h-full object-cover"
+                    />
                   </div>
                 </div>
                 <div className="min-w-0">
@@ -502,20 +440,18 @@ export default function App() {
                     <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider text-white whitespace-nowrap">
                       HOSTPOT<span className="text-[var(--tf-secondary)]">+</span>
                     </h1>
-                    <button
-                      type="button"
-                      onClick={() => setShowBridgeModal(true)}
-                      className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition whitespace-nowrap ${
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
                         bridgeConnected && hotspotEnabled
                           ? 'text-emerald-300'
                           : bridgeConnected
                             ? 'text-amber-300'
-                            : 'text-slate-400 hover:text-white'
+                            : 'text-slate-400'
                       }`}
                     >
                       <span
                         className={`relative w-2 h-2 tf-diamond inline-block ${
-                          bridgeConnected && hotspotEnabled && isMonitoring
+                          bridgeConnected && hotspotEnabled
                             ? 'bg-emerald-400 live-dot'
                             : bridgeConnected
                               ? 'bg-amber-400'
@@ -525,13 +461,11 @@ export default function App() {
                       <span>
                         {bridgeConnected
                           ? hotspotEnabled
-                            ? isMonitoring
-                              ? 'Aktif'
-                              : 'Dijeda'
+                            ? 'Aktif'
                             : 'Hotspot Mati'
-                          : 'Terputus'}
+                          : 'Siaga'}
                       </span>
-                    </button>
+                    </span>
                   </div>
                   <p className="text-[11px] sm:text-xs text-slate-400 font-mono mt-0.5 truncate tabular-nums">
                     SSID: <span className="text-slate-200">{ssid}</span>
@@ -600,14 +534,6 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={handleToggleMonitoring}
-                className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer whitespace-nowrap"
-              >
-                <span>{isMonitoring ? 'Jeda' : 'Lanjut'}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => lockApplication(true)}
                 className="tf-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/25 cursor-pointer whitespace-nowrap"
               >
@@ -621,7 +547,7 @@ export default function App() {
                 className="tf-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-display font-semibold tf-bg-secondary-soft text-[var(--tf-secondary)] border hover:brightness-125 cursor-pointer whitespace-nowrap"
               >
                 <MechaChipIcon className="w-3.5 h-3.5" />
-                <span>Build APK &amp; Termux</span>
+                <span>Panduan APK</span>
               </button>
             </div>
           </div>
@@ -639,12 +565,9 @@ export default function App() {
               </div>
               <div className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                 <strong className="font-display text-[var(--tf-gold)]">
-                  Menunggu sumber data hotspot asli.
+                  Menunggu perangkat Android.
                 </strong>{' '}
-                Hubungkan aplikasi ke{' '}
-                <code className="font-mono text-[var(--tf-secondary)]">termux-bridge/server.js</code>{' '}
-                atau jalankan sebagai APK Android dengan{' '}
-                <code className="font-mono text-[var(--tf-secondary)]">window.NetPulseNative</code>.
+                Pasang APK <strong className="text-white">HOSTPOT+</strong> langsung di HP Android Anda — berjalan otomatis tanpa Termux dan tanpa jeda setiap kali hotspot dinyalakan.
                 {bridgeError && (
                   <span className="block font-mono text-xs text-rose-300 mt-1">{bridgeError}</span>
                 )}
@@ -653,15 +576,8 @@ export default function App() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowBridgeModal(true)}
-                className="tf-btn px-4 py-2 text-xs font-display font-bold bg-[var(--tf-gold)] text-slate-950 hover:brightness-110 cursor-pointer whitespace-nowrap"
-              >
-                Atur Koneksi
-              </button>
-              <button
-                type="button"
                 onClick={() => setShowApkGuide(true)}
-                className="tf-btn px-4 py-2 text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-100 border border-slate-700 cursor-pointer whitespace-nowrap"
+                className="tf-btn px-4 py-2 text-xs font-display font-bold bg-[var(--tf-gold)] text-slate-950 hover:brightness-110 cursor-pointer whitespace-nowrap"
               >
                 Panduan Setup
               </button>
@@ -691,7 +607,13 @@ export default function App() {
               </div>
             </div>
             <p className="text-[11px] sm:text-xs text-slate-400 mt-3">
-              {bridgeConnected ? 'Data ARP / DHCP asli' : 'Menunggu bridge aktif'}
+              {bridgeConnected
+                ? isScanning
+                  ? 'Memindai perangkat hotspot...'
+                  : hotspotEnabled
+                    ? 'Hotspot aktif · pemindai otomatis'
+                    : 'Hotspot sedang nonaktif'
+                : 'Menunggu bridge aktif'}
             </p>
           </div>
 
@@ -748,14 +670,11 @@ export default function App() {
           <div className="tf-panel tf-panel-hover p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs sm:text-sm font-medium text-slate-400">Total Kuota Hari Ini</p>
+                <p className="text-xs sm:text-sm font-medium text-slate-400">Total Data Dipakai</p>
                 <div className="flex items-baseline gap-1.5 mt-1.5">
                   <h2 className="text-2xl sm:text-3xl font-bold font-display text-white tabular-nums">
-                    {totalQuotaMB >= 1024 ? (totalQuotaMB / 1024).toFixed(2) : totalQuotaMB.toFixed(0)}
+                    {formatDataSize(totalQuotaMB)}
                   </h2>
-                  <span className="text-xs sm:text-sm font-mono text-slate-400">
-                    {totalQuotaMB >= 1024 ? 'GB' : 'MB'}
-                  </span>
                 </div>
               </div>
               <div className="tf-hex w-11 h-11 tf-bg-primary-soft border flex items-center justify-center text-[var(--tf-primary)] shrink-0">
@@ -815,23 +734,32 @@ export default function App() {
               </div>
               <div>
                 <h2 className="font-display text-base sm:text-lg font-bold text-white">
-                  Perangkat Tertaut &amp; Aplikasi Aktif
+                  Perangkat Tertaut Hotspot
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Data nyata dari tabel ARP/DHCP &amp; inspeksi DNS/SNI perangkat hotspot
+                  Menampilkan waktu tertaut, durasi, dan pemakaian data (KB / MB / GB)
                 </p>
               </div>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <MechaSearchIcon className="w-4 h-4 text-[var(--tf-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari perangkat, IP, atau aplikasi..."
-                className="tf-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none transition"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-56">
+                <MechaSearchIcon className="w-4 h-4 text-[var(--tf-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari perangkat / merek / IP..."
+                  className="tf-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none transition"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleManualScan}
+                className="tf-btn px-3.5 py-2 text-xs font-display font-semibold tf-bg-secondary-soft text-[var(--tf-secondary)] border hover:brightness-125 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isScanning ? 'Memindai...' : 'Pindai Ulang'}
+              </button>
             </div>
           </div>
 
@@ -846,23 +774,33 @@ export default function App() {
                     ? searchQuery
                       ? `Tidak ada perangkat yang cocok dengan "${searchQuery}".`
                       : hotspotEnabled
-                        ? 'Hotspot aktif — belum ada klien terbaca dari tabel ARP.'
-                        : 'Belum ada perangkat lain yang tertaut ke hotspot.'
+                        ? isScanning
+                          ? 'Sedang memindai perangkat di jaringan hotspot...'
+                          : 'Hotspot aktif — belum ada perangkat terdeteksi.'
+                        : 'Hotspot belum aktif.'
                     : 'Belum ada perangkat terdeteksi — Bridge belum terhubung.'}
                 </p>
                 <p className="text-xs text-slate-400 max-w-md">
                   {bridgeConnected
                     ? hotspotEnabled
-                      ? 'Pada Android 10–15 non-root, sistem membatasi pembacaan IP/MAC & DNS klien hotspot. Arus data & status hotspot tetap terpantau real-time di atas. Untuk daftar klien & aplikasi lengkap, hubungkan Termux Bridge (root).'
-                      : 'Daftar akan terisi otomatis begitu ada HP atau laptop yang menyambung ke hotspot Anda.'
-                    : 'Klik Atur Koneksi untuk menghubungkan server Termux atau jalankan aplikasi sebagai APK Android.'}
+                      ? 'Pastikan layar perangkat yang menumpang hotspot menyala, lalu tekan Pindai Ulang. Sistem memindai seluruh IP hotspot secara otomatis.'
+                      : 'Nyalakan hotspot HP Anda; daftar perangkat, merek, waktu tertaut, dan pemakaian data KB/MB/GB akan muncul otomatis.'
+                    : 'Buka aplikasi HOSTPOT+ dari APK Android langsung di perangkat yang menyalakan hotspot (tanpa Termux).'}
                 </p>
+                {bridgeConnected && hotspotEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleManualScan}
+                    className="tf-btn mt-1 px-4 py-2 text-xs font-display font-bold bg-[var(--tf-secondary)] text-slate-950 hover:brightness-110 cursor-pointer"
+                  >
+                    {isScanning ? 'Memindai...' : 'Pindai Sekarang'}
+                  </button>
+                )}
               </div>
             ) : (
               filteredDevices.map((dev) => {
                 const duration = formatDurasi(dev.connectedTimestamp, nowMs);
-                const textColor = getAppTextColor(dev.currentApp);
-                const badgeBg = getAppBadgeBg(dev.currentApp);
+                const deviceTotalMB = dev.totalDownMB + dev.totalUpMB;
 
                 return (
                   <div
@@ -882,8 +820,14 @@ export default function App() {
                               {dev.name}
                             </h3>
                             <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate tabular-nums">
-                              {dev.ip} · {dev.mac}
+                              {dev.ip}
+                              {dev.mac && dev.mac !== '-' ? ` · ${dev.mac}` : ''}
                             </p>
+                            {(dev.fingerprint || dev.vendor) && (
+                              <p className="text-[11px] text-[var(--tf-gold)] mt-0.5 truncate">
+                                {dev.fingerprint || dev.vendor}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -896,70 +840,45 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="mt-3 pt-2.5 border-t border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                        <span>
-                          Tertaut:{' '}
-                          <span className="text-slate-200 font-mono tabular-nums">
-                            {dev.connectedAtText}
+                      <div className="tf-panel-sm mt-3.5 p-3.5 flex items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-400 block">
+                            Data dipakai
                           </span>
-                        </span>
-                        <span className="font-mono text-[var(--tf-secondary)] tabular-nums">
-                          {duration}
-                        </span>
-                      </div>
-
-                      <div
-                        className={`tf-panel-sm mt-3 p-3 ${
-                          dev.blocked ? 'border-rose-500/30' : badgeBg
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-[11px] font-medium text-slate-300">
-                            Aplikasi dibuka
-                          </span>
-                          <span
-                            className={`text-xs font-mono font-bold tabular-nums ${
-                              dev.blocked ? 'text-slate-500' : 'text-[var(--tf-secondary)]'
-                            }`}
-                          >
-                            ↓ {dev.currentDownMbps.toFixed(1)} Mbps
+                          <span className="font-display text-xl font-bold text-[var(--tf-secondary)] tabular-nums">
+                            {formatDataSize(deviceTotalMB)}
                           </span>
                         </div>
-                        {dev.blocked ? (
-                          <>
-                            <p className="text-xs font-semibold text-rose-400">
-                              Koneksi internet diputus
-                            </p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              Paket data diblokir oleh firewall hotspot.
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <p className="font-display font-bold text-white text-sm flex items-center gap-2">
-                              <span className={`tf-diamond w-2 h-2 bg-current ${textColor}`} />
-                              <span>{dev.currentApp}</span>
-                            </p>
-                            <p className="text-xs text-slate-200 mt-1">{dev.currentDesc}</p>
-                            <p className="text-[11px] font-mono text-slate-400 mt-1 truncate">
-                              Host: {dev.currentDomain}
-                            </p>
-                          </>
-                        )}
+                        <div className="text-right text-[11px] font-mono tabular-nums space-y-0.5">
+                          <div className="text-slate-200">
+                            ↓ {formatDataSize(dev.totalDownMB)}
+                          </div>
+                          <div className="text-[var(--tf-gold)]">
+                            ↑ {formatDataSize(dev.totalUpMB)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-slate-700/60 space-y-1 text-xs text-slate-400">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>Tanggal &amp; waktu tertaut</span>
+                          <span className="text-slate-100 font-mono text-[11px] tabular-nums">
+                            {dev.connectedAtText}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span>Durasi tersambung</span>
+                          <span className="text-emerald-400 font-mono text-[11px] tabular-nums">
+                            {duration}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-2">
-                      <div className="text-[11px] font-mono tabular-nums">
-                        <span className="text-slate-400 block">Kuota sesi</span>
-                        <span className="text-[var(--tf-secondary)]">
-                          ↓ {formatDataSize(dev.totalDownMB)}
-                        </span>
-                        <span className="text-slate-600 mx-1.5">/</span>
-                        <span className="text-[var(--tf-gold)]">
-                          ↑ {formatDataSize(dev.totalUpMB)}
-                        </span>
-                      </div>
+                      <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                        {dev.blocked ? 'Akses diputus' : `${dev.currentDownMbps.toFixed(1)} Mbps ↓`}
+                      </span>
 
                       <div className="flex items-center gap-1.5">
                         <button
@@ -967,7 +886,7 @@ export default function App() {
                           onClick={() => setSelectedDeviceId(dev.id)}
                           className="tf-btn px-3 py-1.5 text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-100 border border-slate-700 cursor-pointer"
                         >
-                          Riwayat
+                          Detail
                         </button>
                         <button
                           type="button"
@@ -998,10 +917,10 @@ export default function App() {
               </div>
               <div>
                 <h2 className="font-display text-base sm:text-lg font-bold text-white">
-                  Log Aktivitas &amp; Riwayat Aplikasi
+                  Riwayat Koneksi Hotspot
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Catatan DNS dan domain nyata yang diterima dari Termux atau Android Native Bridge
+                  Catatan waktu perangkat tersambung, terputus, dan total pemakaian data
                 </p>
               </div>
             </div>
@@ -1020,19 +939,6 @@ export default function App() {
                 ))}
               </select>
 
-              <select
-                value={filterLogApp}
-                onChange={(e) => setFilterLogApp(e.target.value)}
-                className="tf-input px-3 py-2 text-xs text-slate-100 focus:outline-none"
-              >
-                <option value="ALL">Semua Aplikasi</option>
-                {uniqueApps.map((app) => (
-                  <option key={app} value={app}>
-                    {app}
-                  </option>
-                ))}
-              </select>
-
               <button
                 type="button"
                 onClick={handleClearLogs}
@@ -1047,18 +953,18 @@ export default function App() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-700/70 text-xs text-slate-300 bg-slate-950/60">
-                  <th className="py-3 px-4 font-display font-semibold">Waktu (WIB)</th>
+                  <th className="py-3 px-4 font-display font-semibold">Tanggal &amp; Waktu (WIB)</th>
                   <th className="py-3 px-4 font-display font-semibold">Perangkat</th>
-                  <th className="py-3 px-4 font-display font-semibold">Aplikasi</th>
-                  <th className="py-3 px-4 font-display font-semibold">Aktivitas &amp; Domain</th>
-                  <th className="py-3 px-4 font-display font-semibold text-right">Arus Data</th>
+                  <th className="py-3 px-4 font-display font-semibold">Status</th>
+                  <th className="py-3 px-4 font-display font-semibold">Keterangan</th>
+                  <th className="py-3 px-4 font-display font-semibold text-right">Data</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70 text-xs sm:text-sm">
                 {filteredLogs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
-                      Belum ada log aktivitas DNS/aplikasi dari perangkat tertaut.
+                      Belum ada riwayat koneksi perangkat hotspot.
                     </td>
                   </tr>
                 ) : (
@@ -1070,14 +976,21 @@ export default function App() {
                       <td className="py-3 px-4 font-display font-semibold text-white whitespace-nowrap">
                         {log.deviceName}
                       </td>
-                      <td className={`py-3 px-4 font-semibold whitespace-nowrap ${getAppTextColor(log.app)}`}>
+                      <td
+                        className={`py-3 px-4 font-semibold whitespace-nowrap ${
+                          log.app.toLowerCase().includes('terputus')
+                            ? 'text-rose-400'
+                            : log.app.toLowerCase().includes('tersambung')
+                              ? 'text-emerald-400'
+                              : 'text-[var(--tf-secondary)]'
+                        }`}
+                      >
                         {log.app}
                       </td>
                       <td className="py-3 px-4">
                         <div className="text-slate-100 text-xs font-medium">{log.desc}</div>
-                        <div className="text-[11px] font-mono text-slate-400">{log.domain}</div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs text-[var(--tf-secondary)] whitespace-nowrap tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-xs text-[var(--tf-gold)] whitespace-nowrap tabular-nums">
                         {log.speed}
                       </td>
                     </tr>
@@ -1091,18 +1004,6 @@ export default function App() {
 
       {/* MODALS */}
       <DeviceDetailModal device={selectedDevice} onClose={() => setSelectedDeviceId(null)} />
-
-      <BridgeSettingsModal
-        open={showBridgeModal}
-        apiUrl={apiBaseUrl}
-        pollIntervalMs={pollIntervalMs}
-        connected={bridgeConnected}
-        hasNative={isNative}
-        lastError={bridgeError}
-        onClose={() => setShowBridgeModal(false)}
-        onSave={handleSaveBridge}
-        onTestNow={(url) => pollOnce(url, true)}
-      />
 
       <PinSettingsModal
         open={showPinSettings}

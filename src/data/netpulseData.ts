@@ -13,6 +13,8 @@ export interface NetPulseDevice {
   type: NetPulseDeviceType;
   ip: string;
   mac: string;
+  vendor?: string;
+  fingerprint?: string;
   connectedTimestamp: number;
   connectedAtText: string;
   blocked: boolean;
@@ -40,6 +42,8 @@ export interface HotspotStatusPayload {
   hotspotEnabled: boolean;
   ssid?: string;
   gateway?: string;
+  iface?: string;
+  scanning?: boolean;
   downMbps?: number;
   upMbps?: number;
   totalDownMB?: number;
@@ -75,7 +79,10 @@ export function formatDurasi(startTimeMs: number, nowMs: number = Date.now()): s
 }
 
 export function formatDataSize(mb: number): string {
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+  const safeMb = Math.max(0, Number.isFinite(mb) ? mb : 0);
+  if (safeMb >= 1024) return `${(safeMb / 1024).toFixed(2)} GB`;
+  if (safeMb >= 1) return `${safeMb.toFixed(1)} MB`;
+  return `${Math.round(safeMb * 1024)} KB`;
 }
 
 export function getAppTextColor(appName: string): string {

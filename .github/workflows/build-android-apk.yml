@@ -52,6 +52,16 @@ jobs:
             mkdir -p /tmp/netpulse-overlay/res/values
             cp android/app/src/main/res/values/strings_netpulse.xml /tmp/netpulse-overlay/res/values/
           fi
+          if [ -f android/app/src/main/res/values/ic_launcher_background.xml ]; then
+            mkdir -p /tmp/netpulse-overlay/res/values
+            cp android/app/src/main/res/values/ic_launcher_background.xml /tmp/netpulse-overlay/res/values/
+          fi
+          for dir in android/app/src/main/res/mipmap-*; do
+            if [ -d "$dir" ]; then
+              mkdir -p /tmp/netpulse-overlay/res
+              cp -r "$dir" /tmp/netpulse-overlay/res/
+            fi
+          done
           rm -rf android
 
       - name: Install Capacitor CLI & Android platform
@@ -73,6 +83,17 @@ jobs:
             mkdir -p android/app/src/main/res/values
             cp /tmp/netpulse-overlay/res/values/strings_netpulse.xml android/app/src/main/res/values/
           fi
+          if [ -f /tmp/netpulse-overlay/res/values/ic_launcher_background.xml ]; then
+            mkdir -p android/app/src/main/res/values
+            cp /tmp/netpulse-overlay/res/values/ic_launcher_background.xml android/app/src/main/res/values/
+          fi
+          for dir in /tmp/netpulse-overlay/res/mipmap-*; do
+            if [ -d "$dir" ]; then
+              base=$(basename "$dir")
+              rm -rf "android/app/src/main/res/${base}"
+              cp -r "$dir" "android/app/src/main/res/${base}"
+            fi
+          done
 
       - name: Merge HOSTPOT+ services into AndroidManifest.xml
         run: node scripts/merge-android-manifest.mjs

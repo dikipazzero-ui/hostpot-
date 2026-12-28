@@ -19,8 +19,6 @@ import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
-import java.util.List;
-
 /**
  * Layanan Foreground aktif yang:
  * 1) Mendaftarkan receiver WIFI_AP_STATE_CHANGED secara dinamis (aman di Android 8–15)
@@ -33,9 +31,7 @@ public class HotspotMonitorService extends Service {
     private static final long POLL_INTERVAL_MS = 3000L;
 
     public static final String ACTION_START_MONITORING = "com.netpulse.hotspot.START_MONITORING";
-    public static final String ACTION_PAUSE_MONITORING = "com.netpulse.hotspot.PAUSE_MONITORING";
 
-    private boolean isMonitoring = true;
     private boolean receiverRegistered = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -47,10 +43,9 @@ public class HotspotMonitorService extends Service {
             }
             int state = intent.getIntExtra("wifi_state", -1);
             if (state == 13) {
-                isMonitoring = true;
-                pollNowAndUpdateNotification();
+                pollNowAndUpdateNotification(true);
             } else if (state == 11) {
-                updateNotification("Hotspot nonaktif — Siaga memantau");
+                updateNotification("Hotspot nonaktif — Siaga otomatis");
             }
         }
     };
@@ -58,9 +53,7 @@ public class HotspotMonitorService extends Service {
     private final Runnable pollTask = new Runnable() {
         @Override
         public void run() {
-            if (isMonitoring) {
-                pollNowAndUpdateNotification();
-            }
+            pollNowAndUpdateNotification(false);
             handler.postDelayed(this, POLL_INTERVAL_MS);
         }
     };
@@ -76,28 +69,22 @@ public class HotspotMonitorService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent != null ? intent.getAction() : ACTION_START_MONITORING;
-
-        if (ACTION_PAUSE_MONITORING.equals(action)) {
-            isMonitoring = false;
-            updateNotification("Pemantauan dijeda");
-        } else {
-            isMonitoring = true;
-            pollNowAndUpdateNotification();
-        }
-
+        String trigger = intent != null ? intent.getStringExtra("trigger") : null;
+        boolean forceNow = "hotspot_enabled".equals(trigger);
+        pollNowAndUpdateNotification(forceNow);
         return START_STICKY;
     }
 
-    private void pollNowAndUpdateNotification() {
+    private void pollNowAndUpdateNotification(boolean forceScan) {
         new Thread(() -> {
             try {
                 NetPulseBridge.HotspotInfo info = NetPulseBridge.detectHotspotInfo(getApplicationContext());
                 if (info.enabled) {
-                    List<NetPulseBridge.DeviceEntry> clients = NetPulseBridge.readConnectedClients(info);
-                    String label = clients.isEmpty()
-                        ? "Hotspot aktif — Memantau koneksi..."
-                        : "Hotspot aktif — " + clients.size() + " perangkat terdeteksi";
+                    NetPulseBridge.triggerBackgroundScan(getApplicationContext(), forceScan);
+                    int count = NetPulseBridge.getLastDetectedClientCount();
+                    String label = count == 0
+                        ? "Hotspot aktif — Memindai perangkat tertaut..."
+                        : "Hotspot aktif — " + count + " perangkat tertaut";
                     updateNotification(label);
                 } else {
                     updateNotification("Hotspot nonaktif — Menunggu hotspot dinyalakan");

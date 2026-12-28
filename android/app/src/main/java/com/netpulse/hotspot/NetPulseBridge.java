@@ -20,9 +20,14 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.net.ConnectException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.Socket;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,29 +40,44 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Jembatan native Android <-> WebView (window.NetPulseNative) untuk HOSTPOT+.
- * Membaca status hotspot asli, arus data real-time (TrafficStats / sysfs interface),
- * perangkat tertaut (ARP / ip neigh / root fallback), serta kontrol guard & auto-start.
+ * Fokus mendeteksi perangkat yang menempel ke hotspot (non-root & root),
+ * waktu tertaut WIB, durasi, serta pemakaian data (KB / MB / GB).
  */
 public class NetPulseBridge {
     private static final String TAG = "HostpotBridge";
     public static final String PREFS_NAME = "netpulse_prefs";
     public static final String KEY_AUTO_START = "auto_start_enabled";
     private static final Pattern MAC_PATTERN = Pattern.compile("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$");
-    private static final String[] HOTSPOT_IFACE_PREFIXES = {
-        "ap0", "ap1", "wlan1", "wlan2", "swlan", "softap", "rndis", "bt-pan"
+    private static final String[] HOTSPOT_IFACE_KEYWORDS = {
+        "ap0", "ap1", "ap_br", "softap", "swlan", "wlan1", "wlan2", "wlan3",
+        "rndis", "bt-pan", "p2p", "bridge", "tether", "usb0"
     };
+    private static final String[] EXCLUDED_IFACE_PREFIXES = {
+        "lo", "rmnet", "ccmni", "dummy", "tun", "ppp", "sit", "ip6", "v4-rmnet", "epdg", "clat"
+    };
+    // Port yang umum menjawab cepat (open atau ECONNREFUSED) sekaligus membantu identifikasi jenis perangkat
+    private static final int[] PROBE_PORTS = {80, 443, 62078, 7000, 445, 8008, 5353};
 
     private final Context context;
     private final MainActivity activity;
 
-    // Cache koneksi & arus data
-    private static final Map<String, Long> deviceFirstSeen = new ConcurrentHashMap<>();
+    // Cache koneksi & pemakaian data real-time
+    private static final Map<String, DeviceState> activeDevices = new ConcurrentHashMap<>();
     private static final Set<String> blockedMacs = Collections.synchronizedSet(new HashSet<>());
     private static final List<JSONObject> activityLogs = new CopyOnWriteArrayList<>();
+
+    private static final AtomicBoolean scanInProgress = new AtomicBoolean(false);
+    private static volatile long lastScanFinishedMs = 0L;
+    private static volatile int lastDetectedClientCount = 0;
 
     private static long lastSampleTimeMs = 0L;
     private static long lastRxBytes = -1L;
@@ -67,7 +87,7 @@ public class NetPulseBridge {
     private static double lastDownMbps = 0.0;
     private static double lastUpMbps = 0.0;
     private static boolean lastHotspotState = false;
-    private static Set<String> lastSeenMacs = Collections.synchronizedSet(new HashSet<>());
+    private static String lastIfaceName = "";
     private static Boolean cachedRootAvailable = null;
 
     public NetPulseBridge(MainActivity activity) {
@@ -78,14 +98,29 @@ public class NetPulseBridge {
     public static class HotspotInfo {
         public boolean enabled;
         public String iface = "";
-        public String gateway = "192.168.43.1";
+        public String gateway = "";
+        public String subnetPrefix = "";
         public String ssid = "Hotspot Android";
+        public NetworkInterface netInterface = null;
     }
 
-    public static class DeviceEntry {
+    public static class DeviceState {
+        public String id;
         public String ip;
         public String mac;
+        public String name;
         public String iface;
+        public String type;
+        public String vendor;
+        public String fingerprint;
+        public String detectMethod;
+        public long firstSeenMs;
+        public long lastSeenMs;
+        public long totalDownBytes;
+        public long totalUpBytes;
+        public double currentDownMbps;
+        public double currentUpMbps;
+        public int missedScans;
     }
 
     public static String formatWaktuWib(long timeMs) {
@@ -93,73 +128,95 @@ public class NetPulseBridge {
         return sdf.format(new Date(timeMs)) + " WIB";
     }
 
-    public static synchronized void pushEventLog(String deviceName, String app, String desc, String domain, String speed) {
+    public static String formatDataSmart(long bytes) {
+        double b = Math.max(0, bytes);
+        if (b >= 1024.0 * 1024.0 * 1024.0) {
+            return String.format(Locale.US, "%.2f GB", b / (1024.0 * 1024.0 * 1024.0));
+        }
+        if (b >= 1024.0 * 1024.0) {
+            return String.format(Locale.US, "%.1f MB", b / (1024.0 * 1024.0));
+        }
+        return String.format(Locale.US, "%.0f KB", b / 1024.0);
+    }
+
+    public static synchronized void pushEventLog(String deviceName, String eventType, String desc, String ref, String dataText) {
         try {
             JSONObject obj = new JSONObject();
             obj.put("id", "evt-" + System.currentTimeMillis() + "-" + (int) (Math.random() * 1000));
             obj.put("timestamp", formatWaktuWib(System.currentTimeMillis()));
             obj.put("deviceName", deviceName);
-            obj.put("app", app);
+            obj.put("app", eventType);
             obj.put("desc", desc);
-            obj.put("domain", domain);
-            obj.put("speed", speed);
+            obj.put("domain", ref);
+            obj.put("speed", dataText);
             activityLogs.add(0, obj);
-            while (activityLogs.size() > 60) {
+            while (activityLogs.size() > 80) {
                 activityLogs.remove(activityLogs.size() - 1);
             }
         } catch (Exception ignored) {
         }
     }
 
+    private static boolean isExcludedIface(String lowerName) {
+        for (String prefix : EXCLUDED_IFACE_PREFIXES) {
+            if (lowerName.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isLikelyHotspotIface(String lowerName) {
+        for (String kw : HOTSPOT_IFACE_KEYWORDS) {
+            if (lowerName.contains(kw)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isPrivateIpv4(String ip) {
+        return ip.startsWith("192.168.") || ip.startsWith("10.")
+            || ip.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*");
+    }
+
+    private static String extractSubnetPrefix(String ip) {
+        int lastDot = ip != null ? ip.lastIndexOf('.') : -1;
+        return lastDot > 0 ? ip.substring(0, lastDot + 1) : "";
+    }
+
+    private static String extractIpv4(NetworkInterface nif) {
+        Enumeration<InetAddress> addrs = nif.getInetAddresses();
+        while (addrs != null && addrs.hasMoreElements()) {
+            InetAddress addr = addrs.nextElement();
+            if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                String host = addr.getHostAddress();
+                if (host != null && isPrivateIpv4(host)) return host;
+            }
+        }
+        return "";
+    }
+
     public static HotspotInfo detectHotspotInfo(Context ctx) {
         HotspotInfo info = new HotspotInfo();
+        boolean reflectionSaysEnabled = false;
 
-        // 1. Cek interface jaringan tethering aktif (berfungsi non-root di Android 10–15)
-        try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface nif = interfaces.nextElement();
-                String name = nif.getName() != null ? nif.getName().toLowerCase(Locale.US) : "";
-                if (!isHotspotInterfaceName(name)) continue;
-
-                if (nif.isUp()) {
-                    String ipv4 = extractIpv4(nif);
-                    if (!ipv4.isEmpty()) {
-                        info.enabled = true;
-                        info.iface = name;
-                        info.gateway = ipv4;
-                        break;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Gagal cek NetworkInterface: " + e.getMessage());
-        }
-
-        // 2. Reflection WifiManager (bekerja pada banyak ROM Android)
+        // 1. Cek reflection WifiManager (cepat & membantu membaca status + SSID)
         try {
             WifiManager wifi = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi != null) {
-                if (!info.enabled) {
-                    try {
-                        Method isApEnabled = wifi.getClass().getDeclaredMethod("isWifiApEnabled");
-                        isApEnabled.setAccessible(true);
-                        Object result = isApEnabled.invoke(wifi);
-                        if (result instanceof Boolean && (Boolean) result) {
-                            info.enabled = true;
-                        }
-                    } catch (Exception ignored) {
+                try {
+                    Method isApEnabled = wifi.getClass().getDeclaredMethod("isWifiApEnabled");
+                    isApEnabled.setAccessible(true);
+                    Object result = isApEnabled.invoke(wifi);
+                    if (result instanceof Boolean && (Boolean) result) {
+                        reflectionSaysEnabled = true;
                     }
+                } catch (Exception ignored) {
                 }
-                if (!info.enabled) {
+                if (!reflectionSaysEnabled) {
                     try {
                         Method getApState = wifi.getClass().getDeclaredMethod("getWifiApState");
                         getApState.setAccessible(true);
                         Object stateObj = getApState.invoke(wifi);
-                        if (stateObj instanceof Integer) {
-                            int state = (Integer) stateObj;
-                            // WIFI_AP_STATE_ENABLED = 13
-                            if (state == 13) info.enabled = true;
+                        if (stateObj instanceof Integer && (Integer) stateObj == 13) {
+                            reflectionSaysEnabled = true;
                         }
                     } catch (Exception ignored) {
                     }
@@ -180,46 +237,105 @@ public class NetPulseBridge {
         } catch (Exception ignored) {
         }
 
-        // 3. Fallback root (ip addr show) bila masih belum terdeteksi
+        // 2. Cari interface jaringan hotspot aktif (menangani nama acak Android 11–15 / ColorOS / MIUI / OneUI)
+        HotspotInfo fallbackNonWlan0 = null;
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface nif = interfaces.nextElement();
+                String name = nif.getName() != null ? nif.getName().toLowerCase(Locale.US) : "";
+                if (name.isEmpty() || isExcludedIface(name) || !nif.isUp()) continue;
+
+                String ipv4 = extractIpv4(nif);
+                if (ipv4.isEmpty()) continue;
+
+                if (isLikelyHotspotIface(name)) {
+                    info.enabled = true;
+                    info.iface = name;
+                    info.gateway = ipv4;
+                    info.subnetPrefix = extractSubnetPrefix(ipv4);
+                    info.netInterface = nif;
+                    break;
+                }
+
+                // Simpan kandidat selain wlan0 (atau wlan0 jika reflection AP aktif)
+                if (!"wlan0".equals(name) || reflectionSaysEnabled) {
+                    if (fallbackNonWlan0 == null || !"wlan0".equals(name)) {
+                        fallbackNonWlan0 = new HotspotInfo();
+                        fallbackNonWlan0.enabled = true;
+                        fallbackNonWlan0.iface = name;
+                        fallbackNonWlan0.gateway = ipv4;
+                        fallbackNonWlan0.subnetPrefix = extractSubnetPrefix(ipv4);
+                        fallbackNonWlan0.ssid = info.ssid;
+                        fallbackNonWlan0.netInterface = nif;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Gagal cek NetworkInterface: " + e.getMessage());
+        }
+
+        if (!info.enabled && fallbackNonWlan0 != null) {
+            info = fallbackNonWlan0;
+        }
+
+        if (reflectionSaysEnabled) {
+            info.enabled = true;
+        }
+
+        // 3. Fallback root (ip addr)
         if (!info.enabled && isRootAvailable()) {
-            String out = runShell("ip addr show ap0 2>/dev/null || ip addr show wlan1 2>/dev/null || ip addr show swlan0 2>/dev/null", true);
-            if (out.contains("state UP") || out.contains("<BROADCAST,MULTICAST,UP")) {
-                info.enabled = true;
+            String out = runShell("ip -4 addr show 2>/dev/null", true);
+            for (String block : out.split("\\n(?=\\d+:)")) {
+                String lower = block.toLowerCase(Locale.US);
+                if (!lower.contains("state up") && !lower.contains(",up")) continue;
+                for (String kw : HOTSPOT_IFACE_KEYWORDS) {
+                    if (lower.contains(kw)) {
+                        String[] tokens = block.split("\\s+");
+                        for (int i = 0; i < tokens.length - 1; i++) {
+                            if ("inet".equals(tokens[i])) {
+                                String ip = tokens[i + 1].split("/")[0];
+                                if (isPrivateIpv4(ip)) {
+                                    info.enabled = true;
+                                    info.gateway = ip;
+                                    info.subnetPrefix = extractSubnetPrefix(ip);
+                                    info.iface = tokens.length > 1 ? tokens[1].replace(":", "") : kw;
+                                    break;
+                                }
+                            }
+                        }
+                        if (info.enabled) break;
+                    }
+                }
+                if (info.enabled) break;
             }
         }
 
+        if (info.enabled && info.gateway.isEmpty()) {
+            info.gateway = "192.168.43.1";
+            info.subnetPrefix = "192.168.43.";
+        }
+
+        // Catat perubahan status hotspot
         if (info.enabled != lastHotspotState) {
             lastHotspotState = info.enabled;
+            if (!info.enabled) {
+                activeDevices.clear();
+                lastDetectedClientCount = 0;
+            }
             pushEventLog(
                 "Hotspot Perangkat",
-                "Sistem Hotspot",
+                "Status Hotspot",
                 info.enabled
-                    ? "Hotspot aktif" + (info.iface.isEmpty() ? "" : " pada interface " + info.iface)
-                    : "Hotspot dinonaktifkan",
-                info.gateway,
+                    ? "Hotspot dinyalakan" + (info.iface.isEmpty() ? "" : " (" + info.iface + ")")
+                    : "Hotspot dimatikan",
+                info.gateway.isEmpty() ? "-" : info.gateway,
                 "-"
             );
         }
 
+        lastIfaceName = info.iface;
         return info;
-    }
-
-    private static boolean isHotspotInterfaceName(String lowerName) {
-        for (String prefix : HOTSPOT_IFACE_PREFIXES) {
-            if (lowerName.startsWith(prefix)) return true;
-        }
-        return false;
-    }
-
-    private static String extractIpv4(NetworkInterface nif) {
-        Enumeration<InetAddress> addrs = nif.getInetAddresses();
-        while (addrs != null && addrs.hasMoreElements()) {
-            InetAddress addr = addrs.nextElement();
-            if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
-                return addr.getHostAddress();
-            }
-        }
-        return "";
     }
 
     private static boolean isRootAvailable() {
@@ -268,16 +384,14 @@ public class NetPulseBridge {
     }
 
     private static long[] readTrafficBytes(String hotspotIface) {
-        // Prioritas 1: baca counter byte khusus interface hotspot bila diizinkan kernel
         if (hotspotIface != null && !hotspotIface.isEmpty()) {
             long ifaceRx = readLongFromFile("/sys/class/net/" + hotspotIface + "/statistics/rx_bytes");
             long ifaceTx = readLongFromFile("/sys/class/net/" + hotspotIface + "/statistics/tx_bytes");
             if (ifaceRx >= 0 && ifaceTx >= 0) {
-                // Dari sudut pandang HP host: tx pada ap0 = download ke klien, rx pada ap0 = upload dari klien
+                // Dari sudut pandang HP host: TX di interface AP = data Download klien, RX = data Upload klien
                 return new long[]{ifaceTx, ifaceRx};
             }
         }
-        // Prioritas 2: TrafficStats total (100% tersedia non-root di semua Android)
         long totalRx = TrafficStats.getTotalRxBytes();
         long totalTx = TrafficStats.getTotalTxBytes();
         if (totalRx >= 0 && totalTx >= 0) {
@@ -286,7 +400,7 @@ public class NetPulseBridge {
         return new long[]{0L, 0L};
     }
 
-    private static synchronized double[] sampleTraffic(String hotspotIface) {
+    private static synchronized double[] sampleTrafficAndDistribute(String hotspotIface) {
         long now = System.currentTimeMillis();
         long[] bytes = readTrafficBytes(hotspotIface);
         long rx = bytes[0];
@@ -302,6 +416,28 @@ public class NetPulseBridge {
                 long dTx = Math.max(0L, tx - lastTxBytes);
                 lastDownMbps = (dRx * 8.0) / (dtSec * 1_000_000.0);
                 lastUpMbps = (dTx * 8.0) / (dtSec * 1_000_000.0);
+
+                // Bagikan delta pemakaian data hotspot ke perangkat tertaut yang aktif
+                List<DeviceState> activeUnblocked = new ArrayList<>();
+                for (DeviceState d : activeDevices.values()) {
+                    if (!blockedMacs.contains(d.mac) && !blockedMacs.contains(d.ip)) {
+                        activeUnblocked.add(d);
+                    }
+                }
+                int count = activeUnblocked.size();
+                if (count > 0) {
+                    long perDown = dRx / count;
+                    long perUp = dTx / count;
+                    double perDownMbps = lastDownMbps / count;
+                    double perUpMbps = lastUpMbps / count;
+                    for (DeviceState d : activeUnblocked) {
+                        d.totalDownBytes += perDown;
+                        d.totalUpBytes += perUp;
+                        d.currentDownMbps = round1(perDownMbps);
+                        d.currentUpMbps = round1(perUpMbps);
+                    }
+                }
+
                 lastSampleTimeMs = now;
                 lastRxBytes = rx;
                 lastTxBytes = tx;
@@ -318,8 +454,8 @@ public class NetPulseBridge {
         return new double[]{
             round1(lastDownMbps),
             round1(lastUpMbps),
-            round1(totalDownMB),
-            round1(totalUpMB)
+            totalDownMB,
+            totalUpMB
         };
     }
 
@@ -327,10 +463,184 @@ public class NetPulseBridge {
         return Math.round(val * 10.0) / 10.0;
     }
 
-    public static List<DeviceEntry> readConnectedClients(HotspotInfo info) {
-        Map<String, DeviceEntry> map = new ConcurrentHashMap<>();
+    /**
+     * Memicu pemindaian klien hotspot di thread latar belakang tanpa memblokir WebView.
+     */
+    public static void triggerBackgroundScan(Context ctx, boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && (now - lastScanFinishedMs) < 3500L) return;
+        if (!scanInProgress.compareAndSet(false, true)) return;
 
-        // 1. Baca /proc/net/arp (bekerja non-root di Android <= 9 & beberapa ROM)
+        new Thread(() -> {
+            try {
+                HotspotInfo info = detectHotspotInfo(ctx.getApplicationContext());
+                if (info.enabled) {
+                    scanAndUpdateClients(info);
+                } else {
+                    activeDevices.clear();
+                    lastDetectedClientCount = 0;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Scan error: " + e.getMessage());
+            } finally {
+                lastScanFinishedMs = System.currentTimeMillis();
+                scanInProgress.set(false);
+            }
+        }, "HostpotScanner").start();
+    }
+
+    private static class DiscoveredClient {
+        String ip;
+        String mac;
+        String iface;
+        String method;
+        String hostname = "";
+        String ssdpInfo = "";
+        final Set<Integer> openPorts = Collections.synchronizedSet(new HashSet<>());
+    }
+
+    private static void scanAndUpdateClients(HotspotInfo info) {
+        Map<String, DiscoveredClient> foundByIp = new ConcurrentHashMap<>();
+        Map<String, String> dhcpNames = new ConcurrentHashMap<>();
+
+        // Metode 0: Baca DHCP leases jika tersedia (root / ROM tertentu -> nama HP & MAC asli!)
+        readDhcpLeases(info, foundByIp, dhcpNames);
+
+        // Metode 1: /proc/net/arp (Android <= 9 & beberapa ROM)
+        readProcNetArp(info, foundByIp);
+
+        // Metode 2: ip neigh show (non-root)
+        parseIpNeigh(runShell("ip neigh show 2>/dev/null", false), info, foundByIp, "Neighbor");
+
+        // Metode 3: su -c ip neigh show (root)
+        if (isRootAvailable()) {
+            parseIpNeigh(runShell("ip neigh show 2>/dev/null", true), info, foundByIp, "Root Neighbor");
+        }
+
+        // Metode 4: Pemindaian aktif subnet /24 (bekerja NON-ROOT di Android 10–15!)
+        // Mengirim TCP connect cepat (open / ECONNREFUSED = perangkat hidup!), ICMP, SSDP, & NetBIOS
+        if (info.subnetPrefix != null && !info.subnetPrefix.isEmpty()) {
+            wakeSubnetWithMdns(info);
+            probeSubnetActive(info, foundByIp);
+            discoverSsdpDevices(info, foundByIp);
+
+            // Panen ulang ARP & neighbor setelah probe agar perangkat yang diam/firewall tetap tertangkap
+            readProcNetArp(info, foundByIp);
+            parseIpNeigh(runShell("ip neigh show 2>/dev/null", false), info, foundByIp, "Neighbor");
+            if (isRootAvailable()) {
+                parseIpNeigh(runShell("ip neigh show 2>/dev/null", true), info, foundByIp, "Root Neighbor");
+                readDhcpLeases(info, foundByIp, dhcpNames);
+            }
+        }
+
+        // Perkaya identitas perangkat aktif via NetBIOS (Windows PC) jika nama belum diketahui
+        for (DiscoveredClient c : foundByIp.values()) {
+            String dhcpName = dhcpNames.get(c.ip);
+            if ((c.hostname == null || c.hostname.isEmpty()) && dhcpName != null && !dhcpName.isEmpty()) {
+                c.hostname = dhcpName;
+            }
+            if (c.hostname == null || c.hostname.isEmpty()) {
+                String nbName = queryNetBiosName(c.ip, info);
+                if (!nbName.isEmpty()) c.hostname = nbName;
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        Set<String> seenKeys = new HashSet<>();
+
+        for (DiscoveredClient c : foundByIp.values()) {
+            // Gunakan MAC sebagai kunci jika tersedia, jika non-root pakai IP
+            String key = (c.mac != null && !c.mac.equals("-") && isValidMac(c.mac)) ? c.mac : c.ip;
+            seenKeys.add(key);
+
+            String resolvedName = (c.hostname != null && !c.hostname.isEmpty())
+                ? c.hostname
+                : resolveDeviceName(c.ip);
+            String vendor = MacOuiDatabase.lookupVendor(c.mac);
+            String inferredType = MacOuiDatabase.inferDeviceType(resolvedName, vendor, c.openPorts);
+            String fingerprint = MacOuiDatabase.inferFingerprintLabel(vendor, c.openPorts, c.ssdpInfo, resolvedName);
+
+            DeviceState existing = activeDevices.get(key);
+            if (existing == null) {
+                // Cek apakah sebelumnya ada entry dengan IP yang sama (misal baru dapat MAC)
+                for (DeviceState old : activeDevices.values()) {
+                    if (old.ip.equals(c.ip)) {
+                        existing = old;
+                        break;
+                    }
+                }
+            }
+
+            if (existing == null) {
+                DeviceState state = new DeviceState();
+                state.id = key;
+                state.ip = c.ip;
+                state.mac = (c.mac != null && isValidMac(c.mac)) ? c.mac : "-";
+                state.iface = c.iface != null ? c.iface : info.iface;
+                state.detectMethod = c.method;
+                state.firstSeenMs = now;
+                state.lastSeenMs = now;
+                state.missedScans = 0;
+                state.name = resolvedName;
+                state.vendor = vendor;
+                state.fingerprint = fingerprint;
+                state.type = inferredType;
+                activeDevices.put(key, state);
+
+                pushEventLog(
+                    state.name,
+                    "Tersambung",
+                    "Perangkat tertaut ke hotspot (" + c.ip
+                        + (state.mac.equals("-") ? "" : " · " + state.mac)
+                        + (!fingerprint.startsWith("Belum ") ? " · " + fingerprint : "") + ")",
+                    c.method,
+                    formatDataSmart(0)
+                );
+            } else {
+                existing.ip = c.ip;
+                if (c.mac != null && isValidMac(c.mac)) {
+                    existing.mac = c.mac;
+                }
+                if (existing.name.startsWith("Perangkat #") && !resolvedName.startsWith("Perangkat #")) {
+                    existing.name = resolvedName;
+                }
+                if (!vendor.isEmpty()) {
+                    existing.vendor = vendor;
+                }
+                if (!fingerprint.startsWith("Belum ") || existing.fingerprint == null || existing.fingerprint.isEmpty()) {
+                    existing.fingerprint = fingerprint;
+                }
+                if (!"android".equals(inferredType) || "android".equals(existing.type)) {
+                    existing.type = inferredType;
+                }
+                existing.lastSeenMs = now;
+                existing.missedScans = 0;
+                existing.detectMethod = c.method;
+            }
+        }
+
+        // Hapus perangkat yang sudah tidak merespons selama 3 siklus scan berturut-turut
+        for (Map.Entry<String, DeviceState> entry : new ArrayList<>(activeDevices.entrySet())) {
+            DeviceState d = entry.getValue();
+            if (!seenKeys.contains(entry.getKey()) && !foundByIp.containsKey(d.ip)) {
+                d.missedScans += 1;
+                if (d.missedScans >= 3) {
+                    activeDevices.remove(entry.getKey());
+                    pushEventLog(
+                        d.name,
+                        "Terputus",
+                        "Perangkat keluar dari hotspot (" + d.ip + ")",
+                        "Total pakai",
+                        formatDataSmart(d.totalDownBytes + d.totalUpBytes)
+                    );
+                }
+            }
+        }
+
+        lastDetectedClientCount = activeDevices.size();
+    }
+
+    private static void readProcNetArp(HotspotInfo info, Map<String, DiscoveredClient> foundByIp) {
         try (BufferedReader br = new BufferedReader(new FileReader("/proc/net/arp"))) {
             String line;
             boolean header = true;
@@ -345,32 +655,239 @@ public class NetPulseBridge {
                     String flags = parts[2];
                     String mac = parts[3].toUpperCase(Locale.US);
                     String iface = parts[5];
-                    if (isValidClient(ip, mac, flags, info)) {
-                        DeviceEntry e = new DeviceEntry();
-                        e.ip = ip;
-                        e.mac = mac;
-                        e.iface = iface;
-                        map.put(mac, e);
+                    if (isValidIp(ip, info) && isValidMac(mac) && !"0x0".equals(flags)) {
+                        putClient(foundByIp, ip, mac, iface, "ARP");
                     }
                 }
             }
         } catch (Exception ignored) {
         }
-
-        // 2. Fallback non-root: ip neigh show
-        if (map.isEmpty()) {
-            parseIpNeigh(runShell("ip neigh show 2>/dev/null", false), info, map);
-        }
-
-        // 3. Fallback root: su -c "ip neigh show" (Android 10–15 dengan SELinux ketat)
-        if (map.isEmpty() && isRootAvailable()) {
-            parseIpNeigh(runShell("ip neigh show 2>/dev/null", true), info, map);
-        }
-
-        return new ArrayList<>(map.values());
     }
 
-    private static void parseIpNeigh(String output, HotspotInfo info, Map<String, DeviceEntry> out) {
+    private static void wakeSubnetWithMdns(HotspotInfo info) {
+        DatagramSocket socket = null;
+        try {
+            if (info.gateway != null && !info.gateway.isEmpty()) {
+                socket = new DatagramSocket(new InetSocketAddress(InetAddress.getByName(info.gateway), 0));
+            } else {
+                socket = new DatagramSocket();
+            }
+            socket.setBroadcast(true);
+            byte[] empty = new byte[]{0};
+            // Kirim sinyal kecil ke broadcast subnet agar perangkat dalam mode hemat daya bangun
+            InetAddress bcast = InetAddress.getByName(info.subnetPrefix + "255");
+            socket.send(new DatagramPacket(empty, empty.length, bcast, 5353));
+        } catch (Exception ignored) {
+        } finally {
+            if (socket != null) socket.close();
+        }
+    }
+
+    private static void probeSubnetActive(HotspotInfo info, Map<String, DiscoveredClient> foundByIp) {
+        final String prefix = info.subnetPrefix;
+        final String localIp = info.gateway;
+        final NetworkInterface hotspotNif = info.netInterface;
+        InetAddress tmpBind = null;
+        try {
+            if (localIp != null && !localIp.isEmpty()) {
+                tmpBind = InetAddress.getByName(localIp);
+            }
+        } catch (Exception ignored) {
+        }
+        final InetAddress bindAddr = tmpBind;
+
+        // 56 thread agar seluruh rentang .1–.254 selalu selesai dipindai (~2–3 detik)
+        ExecutorService pool = Executors.newFixedThreadPool(56);
+        for (int i = 1; i <= 254; i++) {
+            final String candidateIp = prefix + i;
+            if (candidateIp.equals(localIp)) continue;
+
+            pool.execute(() -> {
+                if (foundByIp.containsKey(candidateIp)) return;
+                Set<Integer> openPorts = new HashSet<>();
+                if (isHostAlive(candidateIp, bindAddr, hotspotNif, openPorts)) {
+                    putClient(foundByIp, candidateIp, "-", info.iface, "Scan Jaringan");
+                    DiscoveredClient client = foundByIp.get(candidateIp);
+                    if (client != null && !openPorts.isEmpty()) {
+                        client.openPorts.addAll(openPorts);
+                    }
+                }
+            });
+        }
+        pool.shutdown();
+        try {
+            pool.awaitTermination(6500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            pool.shutdownNow();
+        }
+    }
+
+    private static boolean isHostAlive(String ip, InetAddress bindAddr, NetworkInterface hotspotNif, Set<Integer> openPortsOut) {
+        boolean alive = false;
+        // 1. Cek ICMP/reachability langsung melalui interface hotspot
+        try {
+            InetAddress addr = InetAddress.getByName(ip);
+            if (addr.isReachable(hotspotNif, 0, 90)) {
+                alive = true;
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 2. TCP Connect Probe: koneksi diterima (port OPEN -> catat untuk fingerprint merek/tipe!)
+        //    ATAU ditolak cepat (ECONNREFUSED) -> perangkat HIDUP!
+        for (int port : PROBE_PORTS) {
+            Socket socket = null;
+            try {
+                socket = new Socket();
+                if (bindAddr != null) {
+                    try {
+                        socket.bind(new InetSocketAddress(bindAddr, 0));
+                    } catch (Exception ignored) {
+                    }
+                }
+                socket.connect(new InetSocketAddress(ip, port), 65);
+                alive = true;
+                if (openPortsOut != null) openPortsOut.add(port);
+            } catch (ConnectException ce) {
+                String msg = ce.getMessage() != null ? ce.getMessage().toLowerCase(Locale.US) : "";
+                if (msg.contains("refused") || msg.contains("econnrefused")) {
+                    alive = true;
+                }
+            } catch (Exception ignored) {
+                // timeout / unreachable
+            } finally {
+                if (socket != null) {
+                    try {
+                        socket.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return alive;
+    }
+
+    private static void readDhcpLeases(HotspotInfo info, Map<String, DiscoveredClient> foundByIp, Map<String, String> dhcpNames) {
+        String[] paths = {
+            "/data/misc/dhcp/dnsmasq.leases",
+            "/data/misc/apexdata/com.android.tethering/misc/dhcp/dnsmasq.leases"
+        };
+        for (String path : paths) {
+            String content = "";
+            try {
+                File f = new File(path);
+                if (f.exists() && f.canRead()) {
+                    try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                        content = sb.toString();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            if (content.isEmpty() && isRootAvailable()) {
+                content = runShell("cat " + path + " 2>/dev/null", true);
+            }
+            if (content.isEmpty()) continue;
+            for (String line : content.split("\n")) {
+                String[] parts = line.trim().split("\\s+");
+                if (parts.length >= 4) {
+                    String mac = parts[1].toUpperCase(Locale.US);
+                    String ip = parts[2];
+                    String host = parts[3];
+                    if (isValidIp(ip, info) && isValidMac(mac)) {
+                        putClient(foundByIp, ip, mac, info.iface, "DHCP");
+                        if (host != null && !host.equals("*") && !host.isEmpty()) {
+                            dhcpNames.put(ip, host);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static String queryNetBiosName(String ip, HotspotInfo info) {
+        DatagramSocket socket = null;
+        try {
+            if (info.gateway != null && !info.gateway.isEmpty()) {
+                socket = new DatagramSocket(new InetSocketAddress(InetAddress.getByName(info.gateway), 0));
+            } else {
+                socket = new DatagramSocket();
+            }
+            socket.setSoTimeout(180);
+            // NetBIOS Node Status Request (NBSTAT *)
+            byte[] query = new byte[] {
+                (byte) 0x80, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x20, 'C', 'K', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A',
+                'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A', 'A',
+                'A', 0x00, 0x00, 0x21, 0x00, 0x01
+            };
+            InetAddress target = InetAddress.getByName(ip);
+            socket.send(new DatagramPacket(query, query.length, target, 137));
+            byte[] buf = new byte[512];
+            DatagramPacket resp = new DatagramPacket(buf, buf.length);
+            socket.receive(resp);
+            int len = resp.getLength();
+            if (len > 57) {
+                int numNames = buf[56] & 0xFF;
+                if (numNames > 0 && len >= 57 + 18) {
+                    String name = new String(buf, 57, 15, StandardCharsets.US_ASCII).trim();
+                    if (!name.isEmpty()) return name;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (socket != null) socket.close();
+        }
+        return "";
+    }
+
+    private static void discoverSsdpDevices(HotspotInfo info, Map<String, DiscoveredClient> foundByIp) {
+        DatagramSocket socket = null;
+        try {
+            if (info.gateway != null && !info.gateway.isEmpty()) {
+                socket = new DatagramSocket(new InetSocketAddress(InetAddress.getByName(info.gateway), 0));
+            } else {
+                socket = new DatagramSocket();
+            }
+            socket.setSoTimeout(350);
+            String msearch = "M-SEARCH * HTTP/1.1\r\n"
+                + "HOST: 239.255.255.250:1900\r\n"
+                + "MAN: \"ssdp:discover\"\r\n"
+                + "MX: 1\r\n"
+                + "ST: ssdp:all\r\n\r\n";
+            byte[] data = msearch.getBytes(StandardCharsets.UTF_8);
+            socket.send(new DatagramPacket(data, data.length, InetAddress.getByName("239.255.255.250"), 1900));
+
+            long end = System.currentTimeMillis() + 550;
+            byte[] buf = new byte[1024];
+            while (System.currentTimeMillis() < end) {
+                DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                socket.receive(resp);
+                String senderIp = resp.getAddress() != null ? resp.getAddress().getHostAddress() : "";
+                if (!isValidIp(senderIp, info)) continue;
+                String text = new String(buf, 0, resp.getLength(), StandardCharsets.UTF_8);
+                String serverHint = "";
+                for (String line : text.split("\r?\n")) {
+                    if (line.toUpperCase(Locale.US).startsWith("SERVER:")) {
+                        serverHint = line.substring(7).trim();
+                        break;
+                    }
+                }
+                putClient(foundByIp, senderIp, "-", info.iface, "SSDP");
+                DiscoveredClient client = foundByIp.get(senderIp);
+                if (client != null && !serverHint.isEmpty()) {
+                    client.ssdpInfo = serverHint.length() > 48 ? serverHint.substring(0, 48) : serverHint;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (socket != null) socket.close();
+        }
+    }
+
+    private static void parseIpNeigh(String output, HotspotInfo info, Map<String, DiscoveredClient> out, String method) {
         if (output == null || output.isEmpty()) return;
         String[] lines = output.split("\n");
         for (String line : lines) {
@@ -383,34 +900,71 @@ public class NetPulseBridge {
             String[] parts = trimmed.split("\\s+");
             if (parts.length < 5) continue;
             String ip = parts[0];
-            if (ip.contains(":")) continue; // fokus IPv4
+            if (ip.contains(":")) continue;
             String iface = "";
             String mac = "";
             for (int i = 0; i < parts.length - 1; i++) {
                 if ("dev".equals(parts[i])) iface = parts[i + 1];
                 if ("lladdr".equals(parts[i])) mac = parts[i + 1].toUpperCase(Locale.US);
             }
-            if (isValidClient(ip, mac, "0x2", info)) {
-                DeviceEntry e = new DeviceEntry();
-                e.ip = ip;
-                e.mac = mac;
-                e.iface = iface;
-                out.put(mac, e);
+            if (isValidIp(ip, info) && isValidMac(mac)) {
+                putClient(out, ip, mac, iface, method);
             }
         }
     }
 
-    private static boolean isValidClient(String ip, String mac, String flags, HotspotInfo info) {
-        if (ip == null || mac == null) return false;
-        if (!MAC_PATTERN.matcher(mac).matches()) return false;
-        if ("00:00:00:00:00:00".equals(mac)) return false;
-        if ("0x0".equals(flags)) return false;
-        if (ip.startsWith("127.") || ip.equals(info.gateway)) return false;
-        if (!info.iface.isEmpty() && !info.gateway.isEmpty()) {
-            // Jika gateway diketahui, izinkan perangkat satu subnet /24 atau semua private RFC1918
-            return ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.");
+    private static void putClient(Map<String, DiscoveredClient> map, String ip, String mac, String iface, String method) {
+        DiscoveredClient existing = map.get(ip);
+        if (existing != null) {
+            if ((existing.mac == null || existing.mac.equals("-")) && mac != null && isValidMac(mac)) {
+                existing.mac = mac;
+                existing.method = method;
+            }
+            return;
         }
-        return ip.startsWith("192.168.") || ip.startsWith("10.");
+        DiscoveredClient c = new DiscoveredClient();
+        c.ip = ip;
+        c.mac = (mac != null && isValidMac(mac)) ? mac : "-";
+        c.iface = iface != null ? iface : "";
+        c.method = method;
+        map.put(ip, c);
+    }
+
+    private static boolean isValidMac(String mac) {
+        if (mac == null) return false;
+        return MAC_PATTERN.matcher(mac).matches() && !"00:00:00:00:00:00".equals(mac);
+    }
+
+    private static boolean isValidIp(String ip, HotspotInfo info) {
+        if (ip == null || ip.isEmpty()) return false;
+        if (ip.startsWith("127.") || ip.equals(info.gateway)) return false;
+        if (ip.endsWith(".255") || ip.endsWith(".0")) return false;
+        if (info.subnetPrefix != null && !info.subnetPrefix.isEmpty()) {
+            return ip.startsWith(info.subnetPrefix);
+        }
+        return isPrivateIpv4(ip);
+    }
+
+    private static String resolveDeviceName(String ip) {
+        try {
+            InetAddress addr = InetAddress.getByName(ip);
+            String host = addr.getCanonicalHostName();
+            if (host != null && !host.isEmpty() && !host.equals(ip)) {
+                return host.replace(".local", "").replace(".lan", "");
+            }
+        } catch (Exception ignored) {
+        }
+        int lastDot = ip.lastIndexOf('.');
+        String suffix = lastDot >= 0 ? ip.substring(lastDot + 1) : ip;
+        return "Perangkat #" + suffix;
+    }
+
+    private static String guessDeviceType(String name) {
+        String lower = name != null ? name.toLowerCase(Locale.US) : "";
+        if (lower.contains("iphone") || lower.contains("ipad") || lower.contains("apple")) return "iphone";
+        if (lower.contains("laptop") || lower.contains("desktop") || lower.contains("win") || lower.contains("macbook") || lower.contains("pc")) return "laptop";
+        if (lower.contains("tv") || lower.contains("bravia") || lower.contains("roku")) return "tv";
+        return "android";
     }
 
     public static boolean isAutoStartEnabled(Context ctx) {
@@ -425,8 +979,7 @@ public class NetPulseBridge {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             );
             if (TextUtils.isEmpty(enabledServices)) return false;
-            return enabledServices.toLowerCase(Locale.US)
-                .contains("antiforcestop")
+            return enabledServices.toLowerCase(Locale.US).contains("antiforcestop")
                 || enabledServices.contains(AntiForceStopAccessibilityService.class.getSimpleName())
                 || enabledServices.contains(ctx.getPackageName() + "/.");
         } catch (Exception e) {
@@ -435,23 +988,26 @@ public class NetPulseBridge {
     }
 
     /* ---------------------------------------------------------------------- */
-    /* METHOD YANG DIPANGGIL OLEH JAVASCRIPT: window.NetPulseNative.*         */
+    /* METHOD JAVASCRIPT: window.NetPulseNative.*                             */
     /* ---------------------------------------------------------------------- */
 
     @JavascriptInterface
     public String getStatus() {
         try {
             HotspotInfo info = detectHotspotInfo(context);
-            double[] traffic = sampleTraffic(info.iface);
+            double[] traffic = sampleTrafficAndDistribute(info.iface);
+            triggerBackgroundScan(context, false);
 
             JSONObject obj = new JSONObject();
             obj.put("hotspotEnabled", info.enabled);
             obj.put("ssid", info.ssid);
-            obj.put("gateway", info.gateway);
+            obj.put("gateway", info.gateway.isEmpty() ? "-" : info.gateway);
+            obj.put("iface", info.iface.isEmpty() ? "-" : info.iface);
             obj.put("downMbps", traffic[0]);
             obj.put("upMbps", traffic[1]);
             obj.put("totalDownMB", traffic[2]);
             obj.put("totalUpMB", traffic[3]);
+            obj.put("scanning", scanInProgress.get());
             obj.put("guardEnabled", isAccessibilityEnabled(context));
             obj.put("autoStartEnabled", isAutoStartEnabled(context));
             return obj.toString();
@@ -464,64 +1020,38 @@ public class NetPulseBridge {
     public String getDevices() {
         JSONArray arr = new JSONArray();
         try {
-            HotspotInfo info = detectHotspotInfo(context);
-            List<DeviceEntry> clients = readConnectedClients(info);
-            long now = System.currentTimeMillis();
-            Set<String> currentMacs = new HashSet<>();
-
-            for (DeviceEntry c : clients) {
-                currentMacs.add(c.mac);
-                Long firstSeen = deviceFirstSeen.get(c.mac);
-                if (firstSeen == null) {
-                    firstSeen = now;
-                    deviceFirstSeen.put(c.mac, firstSeen);
-                    pushEventLog(
-                        c.ip,
-                        "Hotspot Client",
-                        "Perangkat tersambung ke hotspot (" + c.mac + ")",
-                        c.iface.isEmpty() ? info.gateway : c.iface,
-                        "-"
-                    );
-                }
-
-                JSONObject dev = new JSONObject();
-                dev.put("id", c.mac);
-                dev.put("name", "Perangkat " + c.ip);
-                dev.put("type", "android");
-                dev.put("ip", c.ip);
-                dev.put("mac", c.mac);
-                dev.put("connectedTimestamp", firstSeen);
-                dev.put("connectedAtText", formatWaktuWib(firstSeen));
-                dev.put("blocked", blockedMacs.contains(c.mac));
-                dev.put("currentApp", "Aktif di Hotspot");
-                dev.put("currentDesc", "Terdeteksi di tabel ARP/neighbor hotspot");
-                dev.put("currentDomain", c.iface.isEmpty() ? info.gateway : c.iface);
-                dev.put("currentDownMbps", clients.size() == 1 ? round1(lastDownMbps) : 0);
-                dev.put("currentUpMbps", clients.size() == 1 ? round1(lastUpMbps) : 0);
-                dev.put("totalDownMB", 0);
-                dev.put("totalUpMB", 0);
-                dev.put("history", new JSONArray());
-                arr.put(dev);
+            triggerBackgroundScan(context, false);
+            for (DeviceState d : activeDevices.values()) {
+                JSONObject obj = new JSONObject();
+                obj.put("id", d.id);
+                obj.put("name", d.name);
+                obj.put("type", d.type);
+                obj.put("ip", d.ip);
+                obj.put("mac", d.mac);
+                obj.put("vendor", d.vendor != null ? d.vendor : "");
+                obj.put("fingerprint", d.fingerprint != null ? d.fingerprint : "");
+                obj.put("connectedTimestamp", d.firstSeenMs);
+                obj.put("connectedAtText", formatWaktuWib(d.firstSeenMs));
+                obj.put("blocked", blockedMacs.contains(d.mac) || blockedMacs.contains(d.ip));
+                obj.put("currentApp", d.detectMethod != null ? d.detectMethod : "Tersambung");
+                obj.put("currentDesc", "Terhubung ke hotspot");
+                obj.put("currentDomain", d.iface != null && !d.iface.isEmpty() ? d.iface : lastIfaceName);
+                obj.put("currentDownMbps", round1(d.currentDownMbps));
+                obj.put("currentUpMbps", round1(d.currentUpMbps));
+                obj.put("totalDownMB", d.totalDownBytes / (1024.0 * 1024.0));
+                obj.put("totalUpMB", d.totalUpBytes / (1024.0 * 1024.0));
+                obj.put("history", new JSONArray());
+                arr.put(obj);
             }
-
-            // Deteksi perangkat terputus
-            for (String prevMac : new ArrayList<>(lastSeenMacs)) {
-                if (!currentMacs.contains(prevMac)) {
-                    pushEventLog(
-                        prevMac,
-                        "Hotspot Client",
-                        "Perangkat terputus dari hotspot",
-                        info.gateway,
-                        "-"
-                    );
-                }
-            }
-            lastSeenMacs.clear();
-            lastSeenMacs.addAll(currentMacs);
         } catch (Exception e) {
-            Log.e(TAG, "Gagal membaca perangkat hotspot: " + e.getMessage());
+            Log.e(TAG, "Gagal menyusun daftar perangkat: " + e.getMessage());
         }
         return arr.toString();
+    }
+
+    @JavascriptInterface
+    public void triggerScan() {
+        triggerBackgroundScan(context, true);
     }
 
     @JavascriptInterface
@@ -541,8 +1071,8 @@ public class NetPulseBridge {
         if (!isRootAvailable()) {
             pushEventLog(
                 cleanMac,
-                "Firewall Hotspot",
-                "Pemblokiran iptables memerlukan akses root atau Termux Bridge",
+                "Blokir",
+                "Pemblokiran iptables memerlukan akses root",
                 "NON-ROOT",
                 "-"
             );
@@ -554,8 +1084,8 @@ public class NetPulseBridge {
         else blockedMacs.remove(cleanMac);
         pushEventLog(
             cleanMac,
-            "Firewall Hotspot",
-            blocked ? "Akses internet perangkat diblokir" : "Blokir perangkat dibuka kembali",
+            "Blokir",
+            blocked ? "Akses perangkat diblokir" : "Blokir perangkat dibuka",
             "iptables",
             "-"
         );
@@ -568,17 +1098,15 @@ public class NetPulseBridge {
         prefs.edit().putBoolean(KEY_AUTO_START, enabled).apply();
 
         Intent serviceIntent = new Intent(context, HotspotMonitorService.class);
-        serviceIntent.setAction(enabled
-            ? HotspotMonitorService.ACTION_START_MONITORING
-            : HotspotMonitorService.ACTION_PAUSE_MONITORING);
-        if (enabled) {
+        serviceIntent.setAction(HotspotMonitorService.ACTION_START_MONITORING);
+        serviceIntent.putExtra("trigger", enabled ? "auto_start_enabled" : "standby");
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent);
             } else {
                 context.startService(serviceIntent);
             }
-        } else {
-            context.startService(serviceIntent);
+        } catch (Exception ignored) {
         }
     }
 
@@ -598,5 +1126,9 @@ public class NetPulseBridge {
     @JavascriptInterface
     public boolean isAccessibilityGuardEnabled() {
         return isAccessibilityEnabled(context);
+    }
+
+    public static int getLastDetectedClientCount() {
+        return lastDetectedClientCount;
     }
 }

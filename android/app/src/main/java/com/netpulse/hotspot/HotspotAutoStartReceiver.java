@@ -30,12 +30,7 @@ public class HotspotAutoStartReceiver extends BroadcastReceiver {
             if (state == WIFI_AP_STATE_ENABLED) {
                 startMonitorService(context, "hotspot_enabled");
             } else if (state == WIFI_AP_STATE_DISABLED) {
-                try {
-                    Intent pauseIntent = new Intent(context, HotspotMonitorService.class);
-                    pauseIntent.setAction(HotspotMonitorService.ACTION_PAUSE_MONITORING);
-                    context.startService(pauseIntent);
-                } catch (Exception ignored) {
-                }
+                startMonitorService(context, "hotspot_disabled");
             }
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {

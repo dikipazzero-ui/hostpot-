@@ -54,54 +54,63 @@ app.get('/api/status', (_req, res) => {
 });
 
 app.get('/api/devices', (_req, res) => {
-  exec('ip neigh show', (err, stdout) => {
-    if (err) {
-      return res.status(500).json({ error: err.message, devices: [] });
+  exec(
+    'ip neigh show; echo "===DHCP==="; cat /data/misc/dhcp/dnsmasq.leases /data/misc/apexdata/com.android.tethering/misc/dhcp/dnsmasq.leases 2>/dev/null || true',
+    (err, stdout) => {
+      if (err) {
+        return res.status(500).json({ error: err.message, devices: [] });
+      }
+      const now = Date.now();
+      const [neighPart, dhcpPart = ''] = (stdout || '').split('===DHCP===');
+      const hostByMac = new Map();
+      dhcpPart
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .forEach((line) => {
+          const p = line.trim().split(/\s+/);
+          if (p.length >= 4 && p[3] && p[3] !== '*') {
+            hostByMac.set(p[1].toUpperCase(), p[3]);
+          }
+        });
+
+      const lines = (neighPart || '').trim().split('\n').filter(Boolean);
+      const devices = lines
+        .filter((l) => /REACHABLE|STALE|DELAY/.test(l))
+        .map((line) => {
+          const parts = line.split(/\s+/);
+          const ip = parts[0];
+          const llIdx = parts.indexOf('lladdr');
+          const mac = (llIdx >= 0 && parts[llIdx + 1] ? parts[llIdx + 1] : parts[4] || '').toUpperCase();
+          if (!deviceFirstSeen.has(mac)) {
+            deviceFirstSeen.set(mac, now);
+          }
+          const firstSeen = deviceFirstSeen.get(mac);
+          const realName = hostByMac.get(mac) || `Perangkat #${(ip || '').split('.').pop()}`;
+
+          return {
+            id: mac || ip,
+            name: realName,
+            type: 'android',
+            ip,
+            mac,
+            connectedTimestamp: firstSeen,
+            connectedAtText: formatWib(new Date(firstSeen)),
+            blocked: blockedMacs.has(mac),
+            currentApp: hostByMac.has(mac) ? 'DHCP' : 'Neighbor',
+            currentDesc: 'Terdeteksi pada hotspot Android',
+            currentDomain: '-',
+            currentDownMbps: 0,
+            currentUpMbps: 0,
+            totalDownMB: 0,
+            totalUpMB: 0,
+            history: [],
+          };
+        });
+
+      res.json({ devices });
     }
-    const now = Date.now();
-    const lines = (stdout || '').trim().split('\n').filter(Boolean);
-    const devices = lines
-      .filter((l) => /REACHABLE|STALE|DELAY/.test(l))
-      .map((line) => {
-        const parts = line.split(/\s+/);
-        const ip = parts[0];
-        const mac = (parts[4] || '').toUpperCase();
-        if (!deviceFirstSeen.has(mac)) {
-          deviceFirstSeen.set(mac, now);
-        }
-        const firstSeen = deviceFirstSeen.get(mac);
-        const latestLog = dnsLogs.find((item) => item.ip === ip);
-
-        return {
-          id: mac || ip,
-          name: ip,
-          type: 'android',
-          ip,
-          mac,
-          connectedTimestamp: firstSeen,
-          connectedAtText: formatWib(new Date(firstSeen)),
-          blocked: blockedMacs.has(mac),
-          currentApp: latestLog ? latestLog.app : 'Aktif',
-          currentDesc: latestLog ? latestLog.desc : 'Terdeteksi pada tabel ARP hotspot',
-          currentDomain: latestLog ? latestLog.domain : '-',
-          currentDownMbps: 0,
-          currentUpMbps: 0,
-          totalDownMB: 0,
-          totalUpMB: 0,
-          history: dnsLogs
-            .filter((item) => item.ip === ip)
-            .slice(0, 15)
-            .map((item) => ({
-              time: item.timestamp,
-              app: item.app,
-              desc: item.desc,
-              domain: item.domain,
-            })),
-        };
-      });
-
-    res.json({ devices });
-  });
+  );
 });
 
 app.get('/api/logs', (_req, res) => {
